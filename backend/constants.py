@@ -14,6 +14,7 @@ EVENT_ASSIST = "Assist"
 FEEDBACK_TYPES = ("bug", "feature", "question")
 FEEDBACK_STATUSES = ("new", "in_progress", "resolved")
 FEEDBACK_STATUS_NEW = "new"
+FEEDBACK_STATUS_RESOLVED = "resolved"
 
 # MAX_SERIES_OCCURRENCES mirrors MAX_OCCURRENCES in src/lib/recurrence.ts.
 SERIES_FREQUENCIES = ("weekly", "biweekly", "monthly")

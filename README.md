@@ -305,7 +305,7 @@ Tests live next to the code they cover as `*.test.ts`.
 | GET | `/admin/stats` | Superuser: global aggregate counts |
 | GET | `/admin/users` | Superuser: account metadata list |
 | GET | `/admin/feedback` | Superuser: all feedback with author identity |
-| PUT | `/admin/feedback/{id}/status` | Superuser: set feedback status |
+| PUT | `/admin/feedback/{id}/status` | Superuser: set feedback status. Changing it to `resolved` emails the author once (German, then English), after the response |
 | GET | `/playbook/export` | Export libraries as JSON |
 | POST | `/playbook/import` | Import libraries from JSON |
 | POST | `/upload` | Upload a media file |

@@ -4,6 +4,7 @@ import logging
 import smtplib
 import urllib.error
 import urllib.request
+from typing import Optional
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -120,3 +121,33 @@ def send_reset_password_email(email: str, token: str):
     The CoachHub Team
     """
     return _send(email, "CoachHub - Password Reset", body, "Reset Link", reset_link)
+
+
+def send_feedback_resolved_email(email: str, name: Optional[str], title: str):
+    """Tells a coach their feedback was resolved. German first: most coaches use the German UI."""
+    app_link = config.FRONTEND_URL
+    greeting = f" {name}" if name else ""
+    body = f"""
+    Hallo{greeting},
+
+    Ihr Feedback "{title}" wurde als gelöst markiert.
+    Den aktuellen Stand sehen Sie in CoachHub unter "Feedback":
+
+    {app_link}
+
+    Vielen Dank für Ihre Rückmeldung!
+    Ihr CoachHub-Team
+
+    ---
+
+    Hello{greeting},
+
+    Your feedback "{title}" has been marked as resolved.
+    You can see its status in CoachHub under "Feedback":
+
+    {app_link}
+
+    Thank you for your feedback!
+    The CoachHub Team
+    """
+    return _send(email, "CoachHub - Ihr Feedback wurde gelöst / Your feedback has been resolved", body, "Feedback resolved", app_link)

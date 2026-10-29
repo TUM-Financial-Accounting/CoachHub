@@ -11,7 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 import models, schemas, database, security, email_service, google_calendar, recurrence
-from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, ROLE_COACH
+from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, FEEDBACK_STATUS_RESOLVED, ROLE_COACH
 import uuid, os, shutil, secrets, logging, sys
 
 # stdout, so Railway doesn't flag every line as an error.
@@ -554,14 +554,18 @@ def admin_get_feedback(db: Session = Depends(database.get_db), admin: models.Use
     return [_admin_feedback_item(fb, email, full_name) for fb, email, full_name in rows]
 
 @app.put("/admin/feedback/{feedback_id}/status", response_model=schemas.AdminFeedbackItem)
-def admin_update_feedback_status(feedback_id: str, item: schemas.AdminFeedbackStatusUpdate, db: Session = Depends(database.get_db), admin: models.User = Depends(require_admin_unlocked)):
+def admin_update_feedback_status(feedback_id: str, item: schemas.AdminFeedbackStatusUpdate, background: BackgroundTasks, db: Session = Depends(database.get_db), admin: models.User = Depends(require_admin_unlocked)):
     fb = db.query(models.FeedbackRequest).filter(models.FeedbackRequest.id == feedback_id).first()
     if not fb:
         raise HTTPException(status_code=404, detail="Feedback not found")
+    newly_resolved = item.status == FEEDBACK_STATUS_RESOLVED and fb.status != FEEDBACK_STATUS_RESOLVED
     fb.status = item.status
     db.commit()
     db.refresh(fb)
     author = db.query(models.User).filter(models.User.id == fb.coach_id).first()
+    # Only on the change to resolved, so saving the same status again sends nothing; after the response so the admin never waits on mail.
+    if newly_resolved and author:
+        background.add_task(email_service.send_feedback_resolved_email, author.email, author.full_name, fb.title)
     return _admin_feedback_item(fb, author.email if author else "", author.full_name if author else None)
 
 # ==========================

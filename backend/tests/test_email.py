@@ -44,3 +44,17 @@ def test_smtp_is_the_fallback(monkeypatch):
     monkeypatch.setattr(email_service, "_send_via_smtp", lambda to, subject, body: sent.append(subject) or True)
     assert email_service.send_reset_password_email("c@x", "t") is True
     assert sent == ["CoachHub - Password Reset"]
+
+
+def test_feedback_resolved_email_names_the_feedback_in_both_languages(monkeypatch):
+    sent = []
+    monkeypatch.setattr(config, "RESEND_API_KEY", "key")
+    monkeypatch.setattr(config, "FRONTEND_URL", "https://coachhub.app")
+    monkeypatch.setattr(email_service, "_send_via_resend", lambda to, subject, body: sent.append((to, subject, body)) or True)
+
+    assert email_service.send_feedback_resolved_email("c@x", "Lino", "Scrollen") is True
+    to, subject, body = sent[0]
+    assert to == "c@x" and "gelöst" in subject and "resolved" in subject
+    assert 'Ihr Feedback "Scrollen" wurde als gelöst markiert' in body
+    assert 'Your feedback "Scrollen" has been marked as resolved' in body
+    assert "Hallo Lino" in body and "https://coachhub.app" in body
