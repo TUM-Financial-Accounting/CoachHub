@@ -12,7 +12,7 @@ import { rasterizeDrawing } from '../lib/drillRaster';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Player, TrainingSession, Exercise } from '../types/models';
-import { TrainingService, PlayerService, ExerciseService } from '../services';
+import { TrainingService, PlayerService, ExerciseService, LibraryService } from '../services';
 import { useTeam } from '../contexts/TeamContext';
 import { useSeason } from '../contexts/SeasonContext';
 
@@ -41,7 +41,9 @@ export default function TrainingManager() {
     const [sessions, setSessions] = useState<TrainingSession[]>([]);
     const [exportingId, setExportingId] = useState<string | null>(null);
     const [allPlayers, setAllPlayers] = useState<Player[]>([]);
+    // The team's library; sessions only point into it
     const [allExercises, setAllExercises] = useState<Exercise[]>([]);
+    const [personalExercises, setPersonalExercises] = useState<Exercise[]>([]);
 
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
@@ -78,19 +80,21 @@ export default function TrainingManager() {
         if (!activeTeam || !activeSeason) {
              setSessions([]);
              setAllPlayers([]);
-             ExerciseService.getAll().then(setAllExercises).catch(() => {});
+             setAllExercises([]);
              return;
         }
         const fetchData = async () => {
             try {
-                const [sessionsData, playersData, exercisesData] = await Promise.all([
+                const [sessionsData, playersData, exercisesData, personalData] = await Promise.all([
                     TrainingService.getAll(activeTeam.id, activeSeason.id),
                     PlayerService.getAll(activeTeam.id, activeSeason.id),
+                    ExerciseService.getAll(activeTeam.id),
                     ExerciseService.getAll()
                 ]);
                 setSessions(sessionsData);
                 setAllPlayers(playersData);
                 setAllExercises(exercisesData);
+                setPersonalExercises(personalData);
             } catch (e) { toast.error(t('training.saveFailed')); }
         };
         fetchData();
@@ -471,6 +475,19 @@ export default function TrainingManager() {
     };
     const closeModal = () => { setShowCreateModal(false); setEditScope('this'); };
     const togglePlayer = (id: string) => { setFormData(prev => { const exists = prev.selectedPlayerIds.includes(id); return { ...prev, selectedPlayerIds: exists ? prev.selectedPlayerIds.filter(pid => pid !== id) : [...prev.selectedPlayerIds, id] }; }); };
+    // A personal drill is copied into the team library the moment it is picked.
+    const personalOnly = personalExercises.filter(p => !allExercises.some(e => e.copiedFromId === p.id));
+    const addPersonalExercise = async (exercise: Exercise) => {
+        if (!activeTeam) return;
+        try {
+            const { exercises } = await LibraryService.importToTeam(activeTeam.id, { exercise: [exercise.id] });
+            const copy = exercises[0];
+            setAllExercises(prev => [...prev, ...exercises.filter(x => !prev.some(p => p.id === x.id))]);
+            setFormData(prev => ({ ...prev, selectedExerciseIds: [...prev.selectedExerciseIds, copy.id] }));
+        } catch {
+            toast.error(t('libraries.fromPersonalFailed'));
+        }
+    };
     const toggleExercise = (id: string) => { setFormData(prev => { const exists = prev.selectedExerciseIds.includes(id); return { ...prev, selectedExerciseIds: exists ? prev.selectedExerciseIds.filter(eid => eid !== id) : [...prev.selectedExerciseIds, id] }; }); };
 
     const today = todayISO();
@@ -785,6 +802,19 @@ export default function TrainingManager() {
                                         </div>
                                     </div>
                                 ))}
+                                {personalOnly.length > 0 && (
+                                    <>
+                                        <p className="px-1 pt-3 text-[10px] uppercase tracking-widest font-bold text-muted">{t('libraries.personalDrills')}</p>
+                                        {personalOnly.map(ex => (
+                                            <div key={ex.id} onClick={() => addPersonalExercise(ex)} title={t('libraries.personalDrillsHint')} className="p-3 bg-surface rounded-lg border border-dashed border-border hover:border-primary/50 cursor-pointer group transition-all">
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-sm font-medium text-foreground">{ex.name}</span>
+                                                    <Plus size={16} className="text-muted group-hover:text-primary" />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </>
+                                )}
                             </div>
                         </div>
 

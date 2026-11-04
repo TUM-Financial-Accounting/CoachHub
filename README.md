@@ -13,7 +13,7 @@ A modern, coach-centric web dashboard for managing sports teams, training sessio
 - Calendar - Week view combining trainings, matches, and custom team events; drag & drop to reschedule (15-minute snapping, duration preserved)
 - Settings - Personalisation: theme, language, which item types the calendar draws, player birthdays as all-day entries, first day of the week, visible hours, and the start page (stored per account in the browser)
 - Google Calendar - Each coach connects their own Google account from Settings. CoachHub creates a "CoachHub" calendar and keeps trainings, matches and events in it, pushing on every change and pulling dates/times back from Google. Setup and behaviour: `GOOGLE_CALENDAR.md`
-- Libraries - Manage Basics, Principles (with media upload), and Tactics
+- Libraries - Manage Basics, Principles (with media upload), and Tactics. Each team has its own library next to the coach's personal one: a personal item is copied into the team the first time a training uses it, the copy is independent from then on, and items can be copied back into the personal library
 - Match & Lineup - Visual drag-and-drop field positioning, lineup builder, and custom formations; supports 11v11 plus 7v7 / 9v9 youth formats
 - Match Stats & Statistics - Record results, goals, assists, the bench and substitutions (minutes played; matches carry their own length, default 90), and per-match player ratings (1-10, separate from the season rating on the squad page); season statistics with charts and leaderboards
 - Season Report - One-click PDF (EN/DE) from the Statistics page: results with match MVPs (highest match rating, ties shared), squad stats with match-rating averages, awards, goal timing, formations, training load, and per-player profiles. Generated in the browser (`src/lib/seasonReport/`), no backend endpoint
@@ -259,7 +259,7 @@ Tests live next to the code they cover as `*.test.ts`.
 | PUT / DELETE | `/players/{id}` | Update / delete a player |
 | PUT | `/players/{id}/performance` | Update per-team performance rating |
 | POST / DELETE | `/players/{player_id}/teams/{team_id}` | Assign / remove a player from a team |
-| GET / POST | `/exercises` | List / create exercises |
+| GET / POST | `/exercises` | List / create exercises (`?team_id=` for that team's library, without it the personal one; same for basics, principles, tactics) |
 | PUT / DELETE | `/exercises/{id}` | Update / delete an exercise |
 | GET / POST | `/basics` | List / create basics |
 | PUT / DELETE | `/basics/{id}` | Update / delete a basic |
@@ -267,6 +267,8 @@ Tests live next to the code they cover as `*.test.ts`.
 | PUT / DELETE | `/principles/{id}` | Update / delete a principle |
 | GET / POST | `/tactics` | List / create tactics |
 | PUT / DELETE | `/tactics/{id}` | Update / delete a tactic |
+| POST | `/teams/{team_id}/library/import` | Copy personal items into the team library (`exercise_ids`, `basic_ids`, `principle_ids`, `tactic_ids`); exercises bring their linked items, a repeat returns the earlier copy |
+| POST | `/library/copy-to-personal` | Copy team library items into the caller's personal library |
 | GET / POST | `/training_sessions` | List / create training sessions |
 | PUT / DELETE | `/training_sessions/{id}` | Update / delete a session (`?scope=this\|future\|all` for series; series-wide updates keep dates) |
 | POST | `/training_series` | Create a recurring series (`frequency`: weekly / biweekly / monthly, `weekdays`: 0=Mon..6=Sun, ends on `series_end_date` or after `occurrences`, max 200) |
@@ -306,8 +308,8 @@ Tests live next to the code they cover as `*.test.ts`.
 | GET | `/admin/users` | Superuser: account metadata list |
 | GET | `/admin/feedback` | Superuser: all feedback with author identity |
 | PUT | `/admin/feedback/{id}/status` | Superuser: set feedback status. Changing it to `resolved` emails the author once (German, then English), after the response |
-| GET | `/playbook/export` | Export libraries as JSON |
-| POST | `/playbook/import` | Import libraries from JSON |
+| GET | `/playbook/export` | Export the personal library as JSON |
+| POST | `/playbook/import` | Import into the personal library from JSON |
 | POST | `/upload` | Upload a media file |
 
 ---
@@ -380,6 +382,7 @@ to run against anything but SQLite.
 | `tests/test_recurrence.py` | `recurrence.expand` patterns (weekly, biweekly, monthly n-th weekday) |
 | `tests/test_attendance.py` | Training attendance: save/replace, validation, per-coach isolation, cascade on session/player/team delete |
 | `tests/test_substitutions.py` | Match bench and length, substitutions, validation, isolation, cascade on match/player/season delete |
+| `tests/test_team_library.py` | Personal vs team libraries, import with linked items, copy-to-personal, sessions only pointing into the team library, clone/delete, the one-off migration, isolation |
 | `tests/test_auth.py` | Register, login, logout, password reset, email verification |
 | `tests/test_library.py` | Basics, principles, tactics, exercises, custom formations, playbook export/import |
 | `tests/test_routes.py` | Match stats/events, latest match, series delete, team clone, upload, visions, Google status, admin |
@@ -391,7 +394,7 @@ pip install -r requirements-dev.txt   # first time only
 python -m pytest
 ```
 
-Together they call 93 of the 94 API routes; only the Google OAuth callback needs a live Google account.
+Together they call 95 of the 96 API routes; only the Google OAuth callback needs a live Google account.
 
 SQLite is not Postgres: `_ensure_columns()` (Postgres-only SQL) is skipped in
 tests, so column backfills are still verified by hand on startup.

@@ -64,6 +64,8 @@ export const mapSessionFromApi = (s: any): TrainingSession => ({
  */
 export const mapBasicFromApi = (b: any): Basic => ({
   id: b.id,
+  teamId: b.team_id ?? null,
+  copiedFromId: b.copied_from_id ?? null,
   name: b.name || '',
   description: b.description || '',
   diagramUrl: b.diagram_url || '',
@@ -77,6 +79,8 @@ export const mapBasicFromApi = (b: any): Basic => ({
  */
 export const mapPrincipleFromApi = (p: any): Principle => ({
   id: p.id,
+  teamId: p.team_id ?? null,
+  copiedFromId: p.copied_from_id ?? null,
   name: p.name || '',
   gamePhase: p.game_phase || '',
   description: p.description || '',
@@ -93,6 +97,8 @@ export const mapPrincipleFromApi = (p: any): Principle => ({
  */
 export const mapTacticFromApi = (t: any): Tactic => ({
   id: t.id,
+  teamId: t.team_id ?? null,
+  copiedFromId: t.copied_from_id ?? null,
   name: t.name || '',
   formation: t.formation || '',
   description: t.description || '',
@@ -107,6 +113,8 @@ export const mapTacticFromApi = (t: any): Tactic => ({
  */
 export const mapExerciseFromApi = (e: any): Exercise => ({
   id: e.id,
+  teamId: e.team_id ?? null,
+  copiedFromId: e.copied_from_id ?? null,
   name: e.name || '',
   category: e.category || '',
   intensity: e.intensity || DEFAULT_INTENSITY,

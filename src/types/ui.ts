@@ -28,6 +28,8 @@ export interface ExerciseSlideOverProps {
   onClose: () => void;
   onEdit: (exercise: Exercise) => void;
   onDelete: (id: string) => void;
+  // Shown for team library items
+  onCopyToPersonal?: (id: string) => void;
 }
 
 export interface SessionSlideOverProps {

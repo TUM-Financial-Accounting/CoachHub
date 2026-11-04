@@ -10,7 +10,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
-import models, schemas, database, security, email_service, google_calendar, recurrence
+import models, schemas, database, security, email_service, google_calendar, recurrence, team_library
 from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, FEEDBACK_STATUS_RESOLVED, ROLE_COACH
 import uuid, os, shutil, secrets, logging, sys
 
@@ -42,6 +42,8 @@ def _ensure_columns():
         "ALTER TABLE matches ADD COLUMN IF NOT EXISTS bench TEXT",
         "ALTER TABLE matches ADD COLUMN IF NOT EXISTS duration INTEGER DEFAULT 90",
         "ALTER TABLE matches ADD COLUMN IF NOT EXISTS locked BOOLEAN NOT NULL DEFAULT FALSE",
+        *(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS team_id VARCHAR REFERENCES teams(id)" for table in ("exercises", "basics", "principles", "tactics")),
+        *(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS copied_from_id VARCHAR" for table in ("exercises", "basics", "principles", "tactics")),
     ]
     try:
         with database.engine.begin() as conn:
@@ -51,6 +53,22 @@ def _ensure_columns():
         logger.warning("[startup] column backfill skipped: %s", exc)
 
 _ensure_columns()
+
+
+def _migrate_team_libraries():
+    # Sessions saved before team libraries point at personal exercises; this rerun is a no-op once they are moved.
+    db = database.SessionLocal()
+    try:
+        moved = team_library.migrate_team_libraries(db)
+        if moved:
+            logger.info("[startup] moved %s training sessions/series onto team libraries", moved)
+    except Exception as exc:  # pragma: no cover - best-effort startup migration
+        db.rollback()
+        logger.warning("[startup] team library migration skipped: %s", exc)
+    finally:
+        db.close()
+
+_migrate_team_libraries()
 
 # Resolve the uploads directory. Defaults to ./static/uploads but can be
 # pointed at a mounted persistent volume via the UPLOAD_DIR env var. This
@@ -194,6 +212,7 @@ def delete_team_cascade(db: Session, team: models.Team):
     db.query(models.TrainingSeries).filter(models.TrainingSeries.team_id == team.id).delete()
     db.query(models.Event).filter(models.Event.team_id == team.id).delete()
     db.query(models.EventSeries).filter(models.EventSeries.team_id == team.id).delete()
+    team_library.delete_team_library(db, team)
     db.delete(team)  # player_assignments are removed via the relationship cascade
 
 # --- PUBLIC AUTH ROUTES ---
@@ -939,7 +958,8 @@ def clone_team(id: str, target_season_id: str, db: Session = Depends(database.ge
             performance=sp.performance
         )
         db.add(new_tp)
-    
+    team_library.clone_team_library(db, source_team, new_team)
+
     db.commit()
     return new_team
 
@@ -955,17 +975,73 @@ def delete_team(id: str, background: BackgroundTasks, db: Session = Depends(data
     return {"message": "Deleted"}
 
 # ==========================
+#     LIBRARY SCOPE (personal / team)
+# ==========================
+def _library_rows(db: Session, user: models.User, model, team_id: Optional[str]):
+    """?team_id= lists that team's library; without it, the caller's personal one."""
+    if team_id:
+        require_owned_team(db, user, team_id)
+        return db.query(model).filter(model.team_id == team_id).all()
+    return db.query(model).filter(model.coach_id == user.id, model.team_id.is_(None)).all()
+
+def _library_owner(db: Session, user: models.User, team_id: Optional[str]) -> dict:
+    """Owner columns for a new library row: the team's when ?team_id= is given, else the caller's."""
+    if team_id:
+        team = require_owned_team(db, user, team_id)
+        return {"coach_id": team.coach_id, "team_id": team.id}
+    return {"coach_id": user.id, "team_id": None}
+
+@app.post("/teams/{team_id}/library/import", response_model=schemas.LibraryBundle)
+def import_into_team_library(team_id: str, item: schemas.LibraryImport, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    """Copies items from the caller's personal library into the team (once; a repeat returns the earlier copy)."""
+    team = require_owned_team(db, current_user, team_id)
+    sources = []
+    for model, ids in ((models.Exercise, item.exercise_ids), (models.Basic, item.basic_ids), (models.Principle, item.principle_ids), (models.Tactic, item.tactic_ids)):
+        if not ids:
+            continue
+        rows = db.query(model).filter(model.id.in_(ids), model.coach_id == current_user.id, model.team_id.is_(None)).all()
+        if len(rows) != len(set(ids)):
+            raise HTTPException(status_code=404, detail="Library item not found")
+        sources += rows
+    rows = team_library.copy_to_team(db, team, sources)
+    db.commit()
+    return _bundle(rows)
+
+@app.post("/library/copy-to-personal", response_model=schemas.LibraryBundle)
+def copy_team_items_to_personal(item: schemas.LibraryImport, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    """Copies team library items into the caller's personal library."""
+    teams = owned_team_ids(db, current_user)
+    sources = []
+    for model, ids in ((models.Exercise, item.exercise_ids), (models.Basic, item.basic_ids), (models.Principle, item.principle_ids), (models.Tactic, item.tactic_ids)):
+        if not ids:
+            continue
+        rows = db.query(model).filter(model.id.in_(ids), model.team_id.in_(teams)).all()
+        if len(rows) != len(set(ids)):
+            raise HTTPException(status_code=404, detail="Library item not found")
+        sources += rows
+    rows = team_library.copy_to_personal(db, current_user.id, sources)
+    db.commit()
+    return _bundle(rows)
+
+def _bundle(rows: list) -> dict:
+    kinds = {models.Exercise: "exercises", models.Basic: "basics", models.Principle: "principles", models.Tactic: "tactics"}
+    out = {key: [] for key in kinds.values()}
+    for row in rows:
+        out[kinds[type(row)]].append(row)
+    return out
+
+# ==========================
 #        EXERCISES
 # ==========================
 # --- GET ALL EXERCISES ---
 @app.get("/exercises")
-def get_exercises(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    return db.query(models.Exercise).filter(models.Exercise.coach_id == current_user.id).all()
+def get_exercises(team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    return _library_rows(db, current_user, models.Exercise, team_id)
 
 # --- CREATE ---
 @app.post("/exercises", response_model=schemas.Exercise)
-def create_exercise(item: schemas.ExerciseCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = models.Exercise(**item.model_dump(), coach_id=current_user.id)
+def create_exercise(item: schemas.ExerciseCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    db_item = models.Exercise(**item.model_dump(), **_library_owner(db, current_user, team_id))
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -1013,16 +1089,16 @@ def delete_exercise(exercise_id: str, db: Session = Depends(database.get_db), cu
 #      BASICS LIBRARY
 # ==========================
 @app.get("/basics")
-def get_basics(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    return db.query(models.Basic).filter(models.Basic.coach_id == current_user.id).all()
+def get_basics(team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    return _library_rows(db, current_user, models.Basic, team_id)
 
 @app.post("/basics")
-def create_basic(item: schemas.BasicCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+def create_basic(item: schemas.BasicCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_item = models.Basic(
-        name=item.name, 
+        name=item.name,
         description=item.description,
         diagram_url=item.diagram_url,
-        coach_id=current_user.id
+        **_library_owner(db, current_user, team_id),
     )
     db.add(db_item)
     db.commit()
@@ -1056,11 +1132,11 @@ def delete_basic(id: str, db: Session = Depends(database.get_db), current_user: 
 #    PRINCIPLES LIBRARY
 # ==========================
 @app.get("/principles")
-def get_principles(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    return db.query(models.Principle).filter(models.Principle.coach_id == current_user.id).all()
+def get_principles(team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    return _library_rows(db, current_user, models.Principle, team_id)
 
 @app.post("/principles")
-def create_principle(item: schemas.PrincipleCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+def create_principle(item: schemas.PrincipleCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_item = models.Principle(
         name=item.name, 
         game_phase=item.game_phase, 
@@ -1068,7 +1144,7 @@ def create_principle(item: schemas.PrincipleCreate, db: Session = Depends(databa
         coaching_notes=item.coaching_notes,
         implementation_tips=item.implementation_tips,
         media_url=item.media_url,
-        coach_id=current_user.id
+        **_library_owner(db, current_user, team_id),
     )
     db.add(db_item)
     db.commit()
@@ -1105,18 +1181,18 @@ def delete_principle(id: str, db: Session = Depends(database.get_db), current_us
 #     TACTICS LIBRARY
 # ==========================
 @app.get("/tactics")
-def get_tactics(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    return db.query(models.Tactic).filter(models.Tactic.coach_id == current_user.id).all()
+def get_tactics(team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    return _library_rows(db, current_user, models.Tactic, team_id)
 
 @app.post("/tactics")
-def create_tactic(item: schemas.TacticCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+def create_tactic(item: schemas.TacticCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     fields = dict(
         name=item.name,
         formation=item.formation,
         description=item.description,
         diagram_url=item.diagram_url,
         suggested_drills=item.suggested_drills,
-        coach_id=current_user.id,
+        **_library_owner(db, current_user, team_id),
     )
     if item.id:
         fields["id"] = item.id
@@ -1171,8 +1247,10 @@ def get_sessions(team_id: Optional[str] = None, season_id: Optional[str] = None,
 
 @app.post("/training_sessions")
 def create_session(item: schemas.TrainingSessionCreate, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    selected_exercises = item.selected_exercises
     if item.team_id:
-        require_owned_team(db, current_user, item.team_id)
+        team = require_owned_team(db, current_user, item.team_id)
+        selected_exercises = team_library.team_exercise_ids(db, team, selected_exercises, current_user.id)
     date_obj = parse_iso_date(item.date)
 
     db_item = models.TrainingSession(
@@ -1184,7 +1262,7 @@ def create_session(item: schemas.TrainingSessionCreate, background: BackgroundTa
         team_id=item.team_id,
         season_id=item.season_id,
         selected_players=item.selected_players,
-        selected_exercises=item.selected_exercises
+        selected_exercises=selected_exercises
     )
     db.add(db_item)
     db.commit()
@@ -1208,6 +1286,9 @@ def update_session(
     if not db_item: raise HTTPException(status_code=404, detail="Session not found")
 
     date_obj = parse_iso_date(item.date)
+    if db_item.team_id:
+        team = db.get(models.Team, db_item.team_id)
+        item.selected_exercises = team_library.team_exercise_ids(db, team, item.selected_exercises, current_user.id)
 
     if scope in ("future", "all") and db_item.series_id:
         # Propagate the editable fields to every unmodified future occurrence
@@ -1365,7 +1446,8 @@ def create_training_series(
     current_user: models.User = Depends(get_current_user),
 ):
     if item.team_id:
-        require_owned_team(db, current_user, item.team_id)
+        team = require_owned_team(db, current_user, item.team_id)
+        item.selected_exercises = team_library.team_exercise_ids(db, team, item.selected_exercises, current_user.id)
     weekdays = item.weekdays if item.weekdays else ([item.day_of_week] if item.day_of_week is not None else [])
     start_date, end_date, days, dates = expand_series(item.frequency, weekdays, item.series_start_date, item.series_end_date, item.occurrences)
 
@@ -1462,10 +1544,10 @@ def delete_vision(id: str, db: Session = Depends(database.get_db), current_user:
 # ==========================
 @app.get("/playbook/export", response_model=schemas.PlaybookExport)
 def export_playbook(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    basics = db.query(models.Basic).filter(models.Basic.coach_id == current_user.id).all()
-    principles = db.query(models.Principle).filter(models.Principle.coach_id == current_user.id).all()
-    tactics = db.query(models.Tactic).filter(models.Tactic.coach_id == current_user.id).all()
-    exercises = db.query(models.Exercise).filter(models.Exercise.coach_id == current_user.id).all()
+    basics = db.query(models.Basic).filter(models.Basic.coach_id == current_user.id, models.Basic.team_id.is_(None)).all()
+    principles = db.query(models.Principle).filter(models.Principle.coach_id == current_user.id, models.Principle.team_id.is_(None)).all()
+    tactics = db.query(models.Tactic).filter(models.Tactic.coach_id == current_user.id, models.Tactic.team_id.is_(None)).all()
+    exercises = db.query(models.Exercise).filter(models.Exercise.coach_id == current_user.id, models.Exercise.team_id.is_(None)).all()
     
     return {
         "basics": basics,
@@ -1479,26 +1561,26 @@ def import_playbook(data: schemas.PlaybookImport, db: Session = Depends(database
     count = 0
     # Basics
     for b in data.basics:
-        exists = db.query(models.Basic).filter(models.Basic.coach_id == current_user.id, models.Basic.name == b.name).first()
+        exists = db.query(models.Basic).filter(models.Basic.coach_id == current_user.id, models.Basic.team_id.is_(None), models.Basic.name ==  b.name).first()
         if not exists:
             db.add(models.Basic(**b.model_dump(), coach_id=current_user.id))
             count += 1
     # Principles
     for p in data.principles:
-        exists = db.query(models.Principle).filter(models.Principle.coach_id == current_user.id, models.Principle.name == p.name).first()
+        exists = db.query(models.Principle).filter(models.Principle.coach_id == current_user.id, models.Principle.team_id.is_(None), models.Principle.name ==  p.name).first()
         if not exists:
             db.add(models.Principle(**p.model_dump(), coach_id=current_user.id))
             count += 1
     # Tactics
     for t in data.tactics:
-        exists = db.query(models.Tactic).filter(models.Tactic.coach_id == current_user.id, models.Tactic.name == t.name).first()
+        exists = db.query(models.Tactic).filter(models.Tactic.coach_id == current_user.id, models.Tactic.team_id.is_(None), models.Tactic.name ==  t.name).first()
         if not exists:
             # The exported id belongs to the source account's row; reusing it collides.
             db.add(models.Tactic(**t.model_dump(exclude={"id"}), coach_id=current_user.id))
             count += 1
     # Exercises
     for e in data.exercises:
-        exists = db.query(models.Exercise).filter(models.Exercise.coach_id == current_user.id, models.Exercise.name == e.name).first()
+        exists = db.query(models.Exercise).filter(models.Exercise.coach_id == current_user.id, models.Exercise.team_id.is_(None), models.Exercise.name ==  e.name).first()
         if not exists:
             db.add(models.Exercise(**e.model_dump(), coach_id=current_user.id))
             count += 1
@@ -2014,6 +2096,7 @@ def get_suggested_formation(team_id: Optional[str] = None, db: Session = Depends
                 tactic = db.query(models.Tactic).filter(
                     models.Tactic.name.in_(tactic_names),
                     models.Tactic.coach_id == current_user.id,
+                    models.Tactic.team_id == exercise.team_id,
                 ).first()
                 
                 if tactic and tactic.formation:

@@ -78,6 +78,8 @@ class BasicCreate(BaseModel):
 
 class Basic(BasicCreate):
     id: str
+    team_id: Optional[str] = None
+    copied_from_id: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
 class PrincipleCreate(BaseModel):
@@ -90,6 +92,8 @@ class PrincipleCreate(BaseModel):
 
 class Principle(PrincipleCreate):
     id: str
+    team_id: Optional[str] = None
+    copied_from_id: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
 class TacticCreate(BaseModel):
@@ -104,6 +108,8 @@ class TacticCreate(BaseModel):
 
 class Tactic(TacticCreate):
     id: str
+    team_id: Optional[str] = None
+    copied_from_id: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
 # ==========================
@@ -127,6 +133,8 @@ class ExerciseCreate(BaseModel):
 
 class Exercise(ExerciseCreate):
     id: str
+    team_id: Optional[str] = None
+    copied_from_id: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
 # ==========================
@@ -272,6 +280,18 @@ class Vision(VisionCreate):
 # ==========================
 #        PLAYBOOK
 # ==========================
+class LibraryImport(BaseModel):
+    exercise_ids: List[str] = []
+    basic_ids: List[str] = []
+    principle_ids: List[str] = []
+    tactic_ids: List[str] = []
+
+class LibraryBundle(BaseModel):
+    exercises: List[Exercise] = []
+    basics: List[Basic] = []
+    principles: List[Principle] = []
+    tactics: List[Tactic] = []
+
 class PlaybookExport(BaseModel):
     basics: list[Basic]
     principles: list[Principle]

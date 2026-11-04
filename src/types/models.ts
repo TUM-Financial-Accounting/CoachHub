@@ -133,11 +133,16 @@ export interface Exercise {
   linkedTactics: string[];
   mediaUrl?: string;
   drawing?: string; // JSON, see lib/drillDrawing.ts
+  // null = personal library; a team id = that team's own copy
+  teamId?: string | null;
+  copiedFromId?: string | null;
   isCustom: boolean;
 }
 
 export interface Basic {
   id: string; name: string; description: string; diagramUrl?: string; isCustom: boolean;
+  teamId?: string | null;
+  copiedFromId?: string | null;
 }
 
 export interface Principle {
@@ -148,6 +153,8 @@ export interface Principle {
   coachingNotes?: string; 
   implementationTips?: string; 
   mediaUrl?: string; 
+  teamId?: string | null;
+  copiedFromId?: string | null;
   isCustom: boolean;
 }
 
@@ -157,6 +164,8 @@ export interface Tactic {
   formation: string; 
   description: string;
   suggestedDrills?: string; 
+  teamId?: string | null;
+  copiedFromId?: string | null;
   isCustom: boolean;
 }
 

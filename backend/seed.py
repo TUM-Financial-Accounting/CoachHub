@@ -34,6 +34,7 @@ from sqlalchemy import func  # noqa: E402
 import database  # noqa: E402
 from constants import EVENT_ASSIST, EVENT_GOAL  # noqa: E402
 import models  # noqa: E402
+import team_library  # noqa: E402
 
 # Same scheme as backend/security.py — importing security here would require
 # SECRET_KEY to be set just to seed, which is an unhelpful failure mode.
@@ -196,6 +197,8 @@ def wipe_demo_data(db, user):
     db.query(models.Event).filter(models.Event.coach_id == user.id).delete(synchronize_session=False)
     db.query(models.EventSeries).filter(models.EventSeries.coach_id == user.id).delete(synchronize_session=False)
     db.query(models.TeamPlayer).filter(models.TeamPlayer.team_id.in_(team_ids or [""])).delete(synchronize_session=False)
+    for model in team_library.LIBRARY_MODELS.values():
+        db.query(model).filter(model.team_id.in_(team_ids or [""])).delete(synchronize_session=False)
     db.query(models.Team).filter(models.Team.coach_id == user.id).delete(synchronize_session=False)
     db.query(models.Player).filter(models.Player.coach_id == user.id).delete(synchronize_session=False)
 
@@ -418,6 +421,8 @@ def seed(reset=False, email=DEMO_EMAIL, confirm=input):
             ))
 
         db.commit()
+        # The demo sessions pick personal drills; give each team its own copies like the app does.
+        team_library.migrate_team_libraries(db)
 
         print("\nSeeded successfully.\n")
         print(f"  Login          {email} / {DEMO_PASSWORD if email == DEMO_EMAIL else 'your password'}")

@@ -582,6 +582,13 @@ describe('substitution and attendance mappers', () => {
     expect(mapMatchDetailsToApi({ ...match, bench: undefined }).bench).toBeNull();
   });
 
+  it('tells team library items from personal ones', () => {
+    expect(mapExerciseFromApi({ id: 'e1', team_id: 't1', copied_from_id: 'e0' })).toMatchObject({ teamId: 't1', copiedFromId: 'e0' });
+    expect(mapBasicFromApi({ id: 'b1' })).toMatchObject({ teamId: null, copiedFromId: null });
+    expect(mapPrincipleFromApi({ id: 'p1', team_id: 't1' }).teamId).toBe('t1');
+    expect(mapTacticFromApi({ id: 'x1', copied_from_id: 'x0' }).copiedFromId).toBe('x0');
+  });
+
   it('reads the confirmed flag but never sends it with an ordinary update', () => {
     expect(mapMatchDetailsFromApi({ id: 'm1', locked: true }).locked).toBe(true);
     expect(mapMatchDetailsFromApi({ id: 'm1' }).locked).toBe(false);

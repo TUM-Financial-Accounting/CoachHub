@@ -18,7 +18,7 @@ export async function loadSeasonReport(team: { id: string; name: string }, seaso
     PlayerService.getAll(team.id, season.id),
     MatchService.getAll(team.id, season.id),
     TrainingService.getAll(team.id, season.id),
-    ExerciseService.getAll(),
+    ExerciseService.getAll(team.id),
     EventService.getAll(team.id, season.id),
     MatchService.getSeasonRatings(team.id, season.id),
     MatchService.getSeasonSubstitutions(team.id, season.id),

@@ -95,6 +95,9 @@ class Basic(Base):
     __tablename__ = "basics"
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
+    # NULL = the coach's personal library; set = that team's own copy (see team_library.py)
+    team_id = Column(String, ForeignKey("teams.id"), nullable=True, index=True)
+    copied_from_id = Column(String, nullable=True)
     name = Column(String)
     description = Column(Text)
     
@@ -105,6 +108,8 @@ class Principle(Base):
     __tablename__ = "principles"
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
+    team_id = Column(String, ForeignKey("teams.id"), nullable=True, index=True)
+    copied_from_id = Column(String, nullable=True)
     name = Column(String)
     game_phase = Column(String)
     description = Column(Text)
@@ -118,6 +123,8 @@ class Tactic(Base):
     __tablename__ = "tactics"
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
+    team_id = Column(String, ForeignKey("teams.id"), nullable=True, index=True)
+    copied_from_id = Column(String, nullable=True)
     name = Column(String)
     formation = Column(String)
     description = Column(Text)
@@ -132,6 +139,8 @@ class Exercise(Base):
     __tablename__ = "exercises"
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
+    team_id = Column(String, ForeignKey("teams.id"), nullable=True, index=True)
+    copied_from_id = Column(String, nullable=True)
     name = Column(String)
     # Training focus / type of drill: technique, tactical, athletic, game form, etc.
     # Stored as a canonical string (see EXERCISE_CATEGORIES on the frontend);

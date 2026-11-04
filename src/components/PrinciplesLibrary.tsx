@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, Plus, Edit2, Trash2, Upload, Video as VideoIcon, FileText, X, BookOpen, ChevronRight, Share2 } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, Upload, Video as VideoIcon, FileText, X, BookOpen, ChevronRight, Share2, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnimatePresence, motion } from 'framer-motion';
 import { uploadFile } from '../lib/uploadFile';
@@ -12,6 +12,9 @@ import { Select } from "./ui/Select";
 import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
+import { LibraryScopeBar } from "./LibraryScopeBar";
+import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { useLibraryScope } from '../lib/useLibraryScope';
 
 import { Principle } from '../types/models';
 import { LibraryService } from '../services';
@@ -19,6 +22,11 @@ import { GAME_PHASES, DEFAULT_GAME_PHASE, phaseStyle, phaseLabelKeys } from '../
 
 export default function PrinciplesLibrary() {
   const { t } = useTranslation();
+  const { scope, setScope, team, teamId } = useLibraryScope();
+  const [showImport, setShowImport] = useState(false);
+  const copyToPersonal = (id: string) => LibraryService.copyToPersonal({ principle: [id] })
+    .then(() => toast.success(t('libraries.copiedToPersonal')))
+    .catch(() => toast.error(t('libraries.copyToPersonalFailed')));
   const phaseShort = (phase: string) => { const keys = phaseLabelKeys(phase); return keys ? t(keys.shortKey) : phase; };
   const phaseLong = (phase: string) => { const keys = phaseLabelKeys(phase); return keys ? t(keys.longKey) : phase; };
   const [principles, setPrinciples] = useState<Principle[]>([]);
@@ -35,17 +43,17 @@ export default function PrinciplesLibrary() {
 
   // --- Load Data ---
   const fetchPrinciples = () => {
-    LibraryService.getPrinciples()
+    LibraryService.getPrinciples(teamId)
         .then(dbItems => {
             setPrinciples(dbItems);
-            if (dbItems.length > 0 && !selectedId) setSelectedId(dbItems[0].id);
+            setSelectedId(prev => (dbItems.some(i => i.id === prev) ? prev : dbItems[0]?.id ?? null));
         })
         .catch(() => toast.error(t('training.saveFailed')));
   };
 
   useEffect(() => {
     fetchPrinciples();
-  }, []);
+  }, [teamId]);
 
   const handleSave = async () => {
     if (!formData.name || !formData.description) return toast.error(t('login.validationFillFields'));
@@ -71,7 +79,7 @@ export default function PrinciplesLibrary() {
         saved = await LibraryService.updatePrinciple(formData.id, principleToSave);
         setPrinciples(prev => prev.map(p => p.id === saved.id ? saved : p));
       } else {
-        saved = await LibraryService.createPrinciple(principleToSave);
+        saved = await LibraryService.createPrinciple(principleToSave, teamId);
         setPrinciples(prev => [...prev, saved]);
         setSelectedId(saved.id);
       }
@@ -197,6 +205,8 @@ export default function PrinciplesLibrary() {
         })}
       </div>
 
+      <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+
       {/* Master / Detail */}
       <div className="grid grid-cols-12 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]">
 
@@ -280,6 +290,12 @@ export default function PrinciplesLibrary() {
                   </div>
                   {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
+                      {scope === 'team' && (
+                        <button
+                          onClick={() => copyToPersonal(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
+                        ><Copy size={12} /> {t('libraries.copyToPersonal')}</button>
+                      )}
                       <button
                         onClick={() => openEdit(selected)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
@@ -437,6 +453,11 @@ export default function PrinciplesLibrary() {
         onConfirm={() => { if (confirmDeleteId) handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
         onCancel={() => setConfirmDeleteId(null)}
       />
+
+      {teamId && (
+        <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="principle" teamId={teamId} teamItems={principles}
+          onImported={b => setPrinciples(prev => [...prev, ...b.principles.filter(x => !prev.some(p => p.id === x.id))])} />
+      )}
 
       <PlaybookManagementModal 
           isOpen={showPlaybookModal} 

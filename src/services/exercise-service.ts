@@ -2,25 +2,26 @@
 import { Exercise } from '../types/models';
 import { mapExerciseFromApi, mapExerciseToApi } from '../lib/data-mappers';
 import { apiClient } from './api-client';
+import { teamQuery } from './library-service';
 
 /**
  * Service for interacting with exercise-related API endpoints.
  */
 export const ExerciseService = {
   /**
-   * Fetches all exercises.
+   * Fetches the team's exercise library, or the caller's personal one without a team.
    */
-  async getAll(): Promise<Exercise[]> {
-    const data = await apiClient.get<any[]>('/exercises');
+  async getAll(teamId?: string): Promise<Exercise[]> {
+    const data = await apiClient.get<any[]>(`/exercises${teamQuery(teamId)}`);
     return data.map(mapExerciseFromApi);
   },
 
   /**
    * Creates a new exercise.
    */
-  async create(exercise: Exercise): Promise<Exercise> {
+  async create(exercise: Exercise, teamId?: string): Promise<Exercise> {
     const payload = mapExerciseToApi(exercise);
-    const data = await apiClient.post<any>('/exercises', payload);
+    const data = await apiClient.post<any>(`/exercises${teamQuery(teamId)}`, payload);
     return mapExerciseFromApi(data);
   },
 

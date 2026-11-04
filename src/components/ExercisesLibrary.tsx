@@ -15,6 +15,9 @@ import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import ExerciseSlideOver from "./ExerciseSlideOver"
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
+import { LibraryScopeBar } from "./LibraryScopeBar";
+import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { useLibraryScope } from '../lib/useLibraryScope';
 
 // --- Services ---
 import { ExerciseService, LibraryService } from '../services';
@@ -33,6 +36,8 @@ import { useEquipmentLabel } from '../lib/useEquipmentLabel';
 export default function ExercisesLibrary() {
     const { t } = useTranslation();
     const equipmentLabel = useEquipmentLabel();
+    const { scope, setScope, team, teamId } = useLibraryScope();
+    const [showImport, setShowImport] = useState(false);
     const [exercises, setExercises] = useState<Exercise[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [activeIntensity, setActiveIntensity] = useState<string>('All');
@@ -64,7 +69,7 @@ export default function ExercisesLibrary() {
 
     // --- 1. LOAD DATA ---
     const fetchExercises = () => {
-        ExerciseService.getAll()
+        ExerciseService.getAll(teamId)
             .then(data => {
                 setExercises(data); // Set fetched data
             })
@@ -79,9 +84,9 @@ export default function ExercisesLibrary() {
         const fetchSelectors = async () => {
             try {
                 const [basics, principles, tactics] = await Promise.all([
-                    LibraryService.getBasics(),
-                    LibraryService.getPrinciples(),
-                    LibraryService.getTactics()
+                    LibraryService.getBasics(teamId),
+                    LibraryService.getPrinciples(teamId),
+                    LibraryService.getTactics(teamId)
                 ]);
                 
                 setAllBasics(basics.map(b => ({ id: b.id, name: b.name })));
@@ -90,7 +95,7 @@ export default function ExercisesLibrary() {
             } catch (e) { console.error("Failed to load selector lists", e); }
         };
         fetchSelectors();
-    }, []);
+    }, [teamId]);
 
     // --- 2. SAVE DATA ---
     const handleSave = async () => {
@@ -113,7 +118,7 @@ export default function ExercisesLibrary() {
                 setExercises(prev => prev.map(ex => ex.id === saved.id ? saved : ex));
                 toast.success(t('libraries.exerciseUpdated'));
             } else {
-                saved = await ExerciseService.create(exerciseToSave);
+                saved = await ExerciseService.create(exerciseToSave, teamId);
                 setExercises(prev => [...prev, saved]);
                 toast.success(t('libraries.exerciseCreated'));
             }
@@ -324,6 +329,8 @@ export default function ExercisesLibrary() {
                 </div>
             )}
 
+            <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+
             {/* Search */}
             <div className="flex-shrink-0">
                 <Input icon={<Search size={18} />} placeholder={t('libraries.searchExercises')} value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
@@ -375,6 +382,9 @@ export default function ExercisesLibrary() {
                 onClose={() => setSelectedExercise(null)}
                 onEdit={(ex) => { setSelectedExercise(null); openEditModal(ex); }}
                 onDelete={(id) => { setSelectedExercise(null); setConfirmDeleteId(id); }}
+                onCopyToPersonal={scope === 'team' ? id => LibraryService.copyToPersonal({ exercise: [id] })
+                    .then(() => toast.success(t('libraries.copiedToPersonal')))
+                    .catch(() => toast.error(t('libraries.copyToPersonalFailed'))) : undefined}
             />
 
             {/* CREATE / EDIT FORM MODAL */}
@@ -570,6 +580,18 @@ export default function ExercisesLibrary() {
                 onConfirm={() => { if (confirmDeleteId) handleDeleteExercise(confirmDeleteId); setConfirmDeleteId(null); }}
                 onCancel={() => setConfirmDeleteId(null)}
             />
+
+            {teamId && (
+                <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="exercise" teamId={teamId} teamItems={exercises}
+                    onImported={b => {
+                        // Linked basics, principles and tactics come along and belong in the form's pickers too
+                        const merge = <T extends { id: string }>(prev: T[], add: T[]) => [...prev, ...add.filter(x => !prev.some(p => p.id === x.id))];
+                        setExercises(prev => merge(prev, b.exercises));
+                        setAllBasics(prev => merge(prev, b.basics.map(x => ({ id: x.id, name: x.name }))));
+                        setAllPrinciples(prev => merge(prev, b.principles.map(x => ({ id: x.id, name: x.name }))));
+                        setAllTactics(prev => merge(prev, b.tactics.map(x => ({ id: x.id, name: x.name }))));
+                    }} />
+            )}
 
             <PlaybookManagementModal 
                 isOpen={showPlaybookModal} 

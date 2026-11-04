@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Edit2, Trash2, FileText, Video as VideoIcon, Dumbbell, Users, Layers, BookOpen, Target, Zap } from 'lucide-react';
+import { X, Edit2, Trash2, FileText, Video as VideoIcon, Dumbbell, Users, Layers, BookOpen, Target, Zap, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEquipmentLabel } from '../lib/useEquipmentLabel';
 import {ExerciseSlideOverProps} from "../types/ui"
@@ -13,7 +13,7 @@ import { intensityMeta } from '../lib/domain';
 // javascript: URL smuggled in via playbook import) is treated as a relative
 // API path, which renders it inert.
 
-export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete }: ExerciseSlideOverProps) {
+export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete, onCopyToPersonal }: ExerciseSlideOverProps) {
     const { t } = useTranslation();
     const equipmentLabel = useEquipmentLabel();
     const intensity = exercise ? intensityMeta(exercise.intensity) : null;
@@ -195,6 +195,16 @@ export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete 
                                 >
                                     <Edit2 size={15} /> {t('libraries.editExercise')}
                                 </button>
+                                {onCopyToPersonal && (
+                                    <button
+                                        onClick={() => onCopyToPersonal(exercise.id)}
+                                        title={t('libraries.copyToPersonal')}
+                                        aria-label={t('libraries.copyToPersonal')}
+                                        className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-raised hover:bg-surface text-muted hover:text-foreground border border-border text-sm font-semibold transition-all"
+                                    >
+                                        <Copy size={15} />
+                                    </button>
+                                )}
                                 <button
                                     onClick={() => onDelete(exercise.id)}
                                     className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-raised hover:bg-rose-500/10 text-muted hover:text-rose-400 border border-border hover:border-rose-500/20 text-sm font-semibold transition-all"

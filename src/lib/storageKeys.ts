@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
   sidebarCollapsed: 'sidebar-collapsed',
   navCollapsedGroups: 'nav-collapsed-groups',
   theme: 'theme',
+  libraryScope: 'library-scope',
 } as const;
 
 // Everything that belongs to the signed-in account; left behind, it leaks to the next login.

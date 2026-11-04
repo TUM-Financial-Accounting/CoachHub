@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, Plus, Edit2, Trash2, Upload, X, Video as VideoIcon, FileText, BookOpen, ChevronRight, Share2 } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, Upload, X, Video as VideoIcon, FileText, BookOpen, ChevronRight, Share2, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnimatePresence, motion } from 'framer-motion';
 import { uploadFile } from '../lib/uploadFile';
@@ -11,12 +11,20 @@ import { Input } from "./ui/Input";
 import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
+import { LibraryScopeBar } from "./LibraryScopeBar";
+import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { useLibraryScope } from '../lib/useLibraryScope';
 
 import {Basic} from "../types/models"
 import { LibraryService } from '../services';
 
 export default function BasicsLibrary() {
   const { t } = useTranslation();
+  const { scope, setScope, team, teamId } = useLibraryScope();
+  const [showImport, setShowImport] = useState(false);
+  const copyToPersonal = (id: string) => LibraryService.copyToPersonal({ basic: [id] })
+    .then(() => toast.success(t('libraries.copiedToPersonal')))
+    .catch(() => toast.error(t('libraries.copyToPersonalFailed')));
   const [basics, setBasics] = useState<Basic[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -30,17 +38,17 @@ export default function BasicsLibrary() {
 
   // --- Load Data ---
   const fetchBasics = () => {
-    LibraryService.getBasics()
+    LibraryService.getBasics(teamId)
       .then(dbItems => {
         setBasics(dbItems);
-        if (dbItems.length > 0 && !selectedId) setSelectedId(dbItems[0].id);
+        setSelectedId(prev => (dbItems.some(i => i.id === prev) ? prev : dbItems[0]?.id ?? null));
       })
       .catch(() => toast.error(t('training.saveFailed')));
   };
 
   useEffect(() => {
     fetchBasics();
-  }, []);
+  }, [teamId]);
 
   // --- Handlers ---
   const handleSave = async () => {
@@ -65,7 +73,7 @@ export default function BasicsLibrary() {
         setBasics(prev => prev.map(b => b.id === saved.id ? saved : b));
         toast.success(t('libraries.basicUpdated'));
       } else {
-        saved = await LibraryService.createBasic(basicToSave);
+        saved = await LibraryService.createBasic(basicToSave, teamId);
         setBasics(prev => [...prev, saved]);
         setSelectedId(saved.id);
         toast.success(t('libraries.basicCreated'));
@@ -147,6 +155,8 @@ export default function BasicsLibrary() {
         </div>
       </div>
 
+      <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+
       {/* Master / Detail */}
       <div className="grid grid-cols-12 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]">
 
@@ -224,6 +234,12 @@ export default function BasicsLibrary() {
                   <h2 className="text-2xl font-bold text-foreground tracking-tight">{selected.name}</h2>
                   {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
+                      {scope === 'team' && (
+                        <button
+                          onClick={() => copyToPersonal(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
+                        ><Copy size={12} /> {t('libraries.copyToPersonal')}</button>
+                      )}
                       <button
                         onClick={() => openEdit(selected)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
@@ -391,6 +407,11 @@ export default function BasicsLibrary() {
         onConfirm={() => { if (confirmDeleteId) handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
         onCancel={() => setConfirmDeleteId(null)}
       />
+
+      {teamId && (
+        <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="basic" teamId={teamId} teamItems={basics}
+          onImported={b => setBasics(prev => [...prev, ...b.basics.filter(x => !prev.some(p => p.id === x.id))])} />
+      )}
 
       <PlaybookManagementModal 
           isOpen={showPlaybookModal} 

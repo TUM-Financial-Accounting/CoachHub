@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, Plus, Edit2, Trash2, BookOpen, ChevronRight, Share2 } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, BookOpen, ChevronRight, Share2, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -10,6 +10,9 @@ import { Select } from "./ui/Select";
 import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
+import { LibraryScopeBar } from "./LibraryScopeBar";
+import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { useLibraryScope } from '../lib/useLibraryScope';
 import CustomFormationModal from "./CustomFormationModal";
 
 import { Tactic, CustomFormation } from '../types/models';
@@ -19,6 +22,11 @@ import { ALL_FORMATIONS } from '../lib/formations';
 
 export default function TacticsLibrary() {
   const { t } = useTranslation();
+  const { scope, setScope, team, teamId } = useLibraryScope();
+  const [showImport, setShowImport] = useState(false);
+  const copyToPersonal = (id: string) => LibraryService.copyToPersonal({ tactic: [id] })
+    .then(() => toast.success(t('libraries.copiedToPersonal')))
+    .catch(() => toast.error(t('libraries.copyToPersonalFailed')));
   const [tactics, setTactics] = useState<Tactic[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -32,10 +40,10 @@ export default function TacticsLibrary() {
   const [formData, setFormData] = useState({ id: '', name: '', formation: '4-3-3', description: '', suggestedDrills: '' });
 
   const fetchTactics = () => {
-    LibraryService.getTactics()
+    LibraryService.getTactics(teamId)
         .then(dbItems => {
             setTactics(dbItems);
-            if (dbItems.length > 0 && !selectedId) setSelectedId(dbItems[0].id);
+            setSelectedId(prev => (dbItems.some(i => i.id === prev) ? prev : dbItems[0]?.id ?? null));
         })
         .catch(() => toast.error(t('libraries.tacticSaveFailed')));
   };
@@ -43,7 +51,7 @@ export default function TacticsLibrary() {
   useEffect(() => {
     fetchTactics();
     FormationService.getAll().then(setCustomFormations).catch(() => {});
-  }, []);
+  }, [teamId]);
 
   const handleCustomFormationCreated = (formation: CustomFormation) => {
     setCustomFormations(prev => [...prev, formation]);
@@ -80,7 +88,7 @@ export default function TacticsLibrary() {
       if (isEditing && formData.id) {
         await LibraryService.updateTactic(formData.id, tacticToSave);
       } else {
-        await LibraryService.createTactic(tacticToSave);
+        await LibraryService.createTactic(tacticToSave, teamId);
       }
     } catch {
       setTactics(tacticsBefore);
@@ -176,6 +184,8 @@ export default function TacticsLibrary() {
         })}
       </div>
 
+      <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+
       {/* Master / Detail */}
       <div className="grid grid-cols-12 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]">
 
@@ -260,6 +270,12 @@ export default function TacticsLibrary() {
                   </div>
                   {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
+                      {scope === 'team' && (
+                        <button
+                          onClick={() => copyToPersonal(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
+                        ><Copy size={12} /> {t('libraries.copyToPersonal')}</button>
+                      )}
                       <button
                         onClick={() => openEdit(selected)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
@@ -362,6 +378,11 @@ export default function TacticsLibrary() {
         onConfirm={() => { if (confirmDeleteId) handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
         onCancel={() => setConfirmDeleteId(null)}
       />
+
+      {teamId && (
+        <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="tactic" teamId={teamId} teamItems={tactics}
+          onImported={b => setTactics(prev => [...prev, ...b.tactics.filter(x => !prev.some(p => p.id === x.id))])} />
+      )}
 
       <PlaybookManagementModal 
           isOpen={showPlaybookModal} 
