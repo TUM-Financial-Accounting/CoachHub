@@ -28,6 +28,10 @@ from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# Before `database` reads DATABASE_URL; without it a local run falls back to the default credentials.
+from dotenv import load_dotenv  # noqa: E402
+load_dotenv()
+
 from passlib.context import CryptContext  # noqa: E402
 from sqlalchemy import func  # noqa: E402
 

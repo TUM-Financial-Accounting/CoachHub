@@ -225,7 +225,8 @@ function AppLayout({ currentPage, navigateToPage, handleLogout }: { currentPage:
   };
 
   const isLoading = teamLoading || seasonLoading;
-  const guardExempt = currentPage === 'feedback' || currentPage === 'admin' || currentPage === 'settings';
+  // The personal library needs no team or season, so its pages open without one.
+  const guardExempt = (['feedback', 'admin', 'settings', 'training', 'basics', 'principles', 'tactics', 'vision'] as Page[]).includes(currentPage);
   const showNoSeasonGuard = !isLoading && !activeSeason && !guardExempt;
   const showNoTeamGuard = !isLoading && activeSeason && !activeTeam && !guardExempt;
 
