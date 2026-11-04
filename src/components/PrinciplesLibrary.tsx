@@ -12,24 +12,38 @@ import { Select } from "./ui/Select";
 import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
-import { LibraryScopeBar } from "./LibraryScopeBar";
-import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { LibraryScopeBar, PersonalBadge } from "./LibraryScopeBar";
 import { useLibraryScope } from '../lib/useLibraryScope';
+import { usePersonalExtras } from '../lib/usePersonalExtras';
 
 import { Principle } from '../types/models';
 import { LibraryService } from '../services';
 import { GAME_PHASES, DEFAULT_GAME_PHASE, phaseStyle, phaseLabelKeys } from '../lib/domain';
 
-export default function PrinciplesLibrary() {
+// personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
+export default function PrinciplesLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
   const { t } = useTranslation();
-  const { scope, setScope, team, teamId } = useLibraryScope();
-  const [showImport, setShowImport] = useState(false);
+  const { team, teamId, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
+  const addToTarget = (id: string) => {
+      if (!targetTeam) return;
+      LibraryService.importToTeam(targetTeam.id, { principle: [id] })
+          .then(() => toast.success(t('libraries.addedToTeam', { team: targetTeam.name })))
+          .catch(() => toast.error(t('libraries.fromPersonalFailed')));
+  };
   const copyToPersonal = (id: string) => LibraryService.copyToPersonal({ principle: [id] })
     .then(() => toast.success(t('libraries.copiedToPersonal')))
     .catch(() => toast.error(t('libraries.copyToPersonalFailed')));
   const phaseShort = (phase: string) => { const keys = phaseLabelKeys(phase); return keys ? t(keys.shortKey) : phase; };
   const phaseLong = (phase: string) => { const keys = phaseLabelKeys(phase); return keys ? t(keys.longKey) : phase; };
   const [principles, setPrinciples] = useState<Principle[]>([]);
+  const personal = usePersonalExtras('principle', teamId, showPersonal, principles);
+  const addToTeam = (id: string) => personal.addToTeam(id)
+    .then(b => {
+      setPrinciples(prev => [...prev, ...b.principles.filter(x => !prev.some(p => p.id === x.id))]);
+      setSelectedId(b.principles[0]?.id ?? null);
+      toast.success(t('libraries.fromPersonalDone', { count: 1 }));
+    })
+    .catch(() => toast.error(t('libraries.fromPersonalFailed')));
   const [searchQuery, setSearchQuery] = useState('');
   const [activePhase, setActivePhase] = useState<string>('All');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -77,7 +91,8 @@ export default function PrinciplesLibrary() {
       let saved: Principle;
       if (isEditing && formData.id) {
         saved = await LibraryService.updatePrinciple(formData.id, principleToSave);
-        setPrinciples(prev => prev.map(p => p.id === saved.id ? saved : p));
+        setPrinciples(prev => prev.map(p => p.id === saved.id ? saved : p));
+        personal.saved(saved);
       } else {
         saved = await LibraryService.createPrinciple(principleToSave, teamId);
         setPrinciples(prev => [...prev, saved]);
@@ -89,6 +104,7 @@ export default function PrinciplesLibrary() {
   };
 
   const handleDelete = async (id: string) => {
+    personal.deleted(id);
     // Optimistic delete with rollback snapshot.
     const principlesBefore = principles;
     const selectedBefore = selectedId;
@@ -140,13 +156,13 @@ export default function PrinciplesLibrary() {
     return acc;
   }, {});
 
-  const filtered = principles.filter(p => {
+  const filtered = [...principles, ...personal.extras].filter(p => {
     const matchPhase = activePhase === 'All' || p.gamePhase === activePhase;
     const matchSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
     return matchPhase && matchSearch;
   });
 
-  const selected = principles.find(p => p.id === selectedId) ?? filtered[0] ?? null;
+  const selected = [...principles, ...personal.extras].find(p => p.id === selectedId) ?? filtered[0] ?? null;
   const colors = selected ? phaseStyle(selected.gamePhase) : null;
   const activePhasesCount = GAME_PHASES.filter(ph => phaseCounts[ph] > 0).length;
 
@@ -166,7 +182,7 @@ export default function PrinciplesLibrary() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>
+          {!teamId && <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>}
           <Button onClick={() => setShowCreateModal(true)} icon={<Plus size={18} />}>{t('libraries.addPrinciple')}</Button>
         </div>
       </div>
@@ -205,7 +221,7 @@ export default function PrinciplesLibrary() {
         })}
       </div>
 
-      <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+      <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} />
 
       {/* Master / Detail */}
       <div className="grid grid-cols-12 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]">
@@ -242,6 +258,7 @@ export default function PrinciplesLibrary() {
                     <div className="pl-3 flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <p className={`text-sm font-bold truncate ${isSelected ? 'text-foreground' : 'text-foreground/90'}`}>{p.name}</p>
+                        {personal.isPersonal(p.id) && <div className="mt-1"><PersonalBadge /></div>}
                         <span className={`text-[10px] font-bold uppercase tracking-widest mt-1 inline-block ${c.text}`}>{phaseShort(p.gamePhase)}</span>
                         <p className="text-xs text-muted mt-1.5 line-clamp-2 leading-relaxed">{p.description}</p>
                       </div>
@@ -290,7 +307,19 @@ export default function PrinciplesLibrary() {
                   </div>
                   {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
-                      {scope === 'team' && (
+                      {personal.isPersonal(selected.id) && (
+                        <button
+                          onClick={() => addToTeam(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold border border-primary/20 transition-colors"
+                        ><Plus size={12} /> {t('libraries.addToTeam')}</button>
+                      )}
+                      {targetTeam && (
+                        <button
+                          onClick={() => addToTarget(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold border border-primary/20 transition-colors"
+                        ><Plus size={12} /> {t('libraries.addToNamedTeam', { team: targetTeam.name })}</button>
+                      )}
+                      {teamId && !personal.isPersonal(selected.id) && (
                         <button
                           onClick={() => copyToPersonal(selected.id)}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
@@ -453,11 +482,6 @@ export default function PrinciplesLibrary() {
         onConfirm={() => { if (confirmDeleteId) handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
         onCancel={() => setConfirmDeleteId(null)}
       />
-
-      {teamId && (
-        <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="principle" teamId={teamId} teamItems={principles}
-          onImported={b => setPrinciples(prev => [...prev, ...b.principles.filter(x => !prev.some(p => p.id === x.id))])} />
-      )}
 
       <PlaybookManagementModal 
           isOpen={showPlaybookModal} 

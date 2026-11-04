@@ -10,9 +10,9 @@ import { Select } from "./ui/Select";
 import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
-import { LibraryScopeBar } from "./LibraryScopeBar";
-import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { LibraryScopeBar, PersonalBadge } from "./LibraryScopeBar";
 import { useLibraryScope } from '../lib/useLibraryScope';
+import { usePersonalExtras } from '../lib/usePersonalExtras';
 import CustomFormationModal from "./CustomFormationModal";
 
 import { Tactic, CustomFormation } from '../types/models';
@@ -20,14 +20,28 @@ import { LibraryService, FormationService } from '../services';
 import { uuid } from '../lib/uuid';
 import { ALL_FORMATIONS } from '../lib/formations';
 
-export default function TacticsLibrary() {
+// personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
+export default function TacticsLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
   const { t } = useTranslation();
-  const { scope, setScope, team, teamId } = useLibraryScope();
-  const [showImport, setShowImport] = useState(false);
+  const { team, teamId, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
+  const addToTarget = (id: string) => {
+      if (!targetTeam) return;
+      LibraryService.importToTeam(targetTeam.id, { tactic: [id] })
+          .then(() => toast.success(t('libraries.addedToTeam', { team: targetTeam.name })))
+          .catch(() => toast.error(t('libraries.fromPersonalFailed')));
+  };
   const copyToPersonal = (id: string) => LibraryService.copyToPersonal({ tactic: [id] })
     .then(() => toast.success(t('libraries.copiedToPersonal')))
     .catch(() => toast.error(t('libraries.copyToPersonalFailed')));
   const [tactics, setTactics] = useState<Tactic[]>([]);
+  const personal = usePersonalExtras('tactic', teamId, showPersonal, tactics);
+  const addToTeam = (id: string) => personal.addToTeam(id)
+    .then(b => {
+      setTactics(prev => [...prev, ...b.tactics.filter(x => !prev.some(p => p.id === x.id))]);
+      setSelectedId(b.tactics[0]?.id ?? null);
+      toast.success(t('libraries.fromPersonalDone', { count: 1 }));
+    })
+    .catch(() => toast.error(t('libraries.fromPersonalFailed')));
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeFormation, setActiveFormation] = useState<string>('All');
@@ -76,7 +90,8 @@ export default function TacticsLibrary() {
     const tacticsBefore = tactics;
     const selectedBefore = selectedId;
     if (isEditing && formData.id) {
-      setTactics(prev => prev.map(t => t.id === finalId ? tacticToSave : t));
+      setTactics(prev => prev.map(t => t.id === finalId ? tacticToSave : t));
+      personal.saved(tacticToSave);
     } else {
       setTactics(prev => [...prev, tacticToSave]);
       setSelectedId(finalId);
@@ -98,6 +113,7 @@ export default function TacticsLibrary() {
   };
 
   const handleDelete = async (id: string) => {
+    personal.deleted(id);
     // Optimistic delete. Restore the snapshot if the API call fails.
     const tacticsBefore = tactics;
     const selectedBefore = selectedId;
@@ -121,12 +137,12 @@ export default function TacticsLibrary() {
 
   // Derived data
   const usedFormations = ALL_FORMATIONS.filter(f => tactics.some(t => t.formation === f));
-  const filtered = tactics.filter(t => {
+  const filtered = [...tactics, ...personal.extras].filter(t => {
     const matchFormation = activeFormation === 'All' || t.formation === activeFormation;
     const matchSearch = t.name.toLowerCase().includes(searchQuery.toLowerCase());
     return matchFormation && matchSearch;
   });
-  const selected = tactics.find(t => t.id === selectedId) ?? filtered[0] ?? null;
+  const selected = [...tactics, ...personal.extras].find(t => t.id === selectedId) ?? filtered[0] ?? null;
 
   return (
     <div className="h-full w-full flex flex-col p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto gap-6 overflow-y-auto lg:overflow-hidden">
@@ -144,7 +160,7 @@ export default function TacticsLibrary() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>
+          {!teamId && <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>}
           <Button onClick={() => setShowCreateModal(true)} icon={<Plus size={18} />}>{t('libraries.addTactic')}</Button>
         </div>
       </div>
@@ -184,7 +200,7 @@ export default function TacticsLibrary() {
         })}
       </div>
 
-      <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+      <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} />
 
       {/* Master / Detail */}
       <div className="grid grid-cols-12 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]">
@@ -222,6 +238,7 @@ export default function TacticsLibrary() {
                     <div className="pl-3 flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <p className={`text-sm font-bold truncate text-foreground`}>{t.name}</p>
+                        {personal.isPersonal(t.id) && <div className="mt-1"><PersonalBadge /></div>}
                         <span className="text-[10px] font-bold uppercase tracking-widest mt-1 inline-block text-emerald-400">{t.formation}</span>
                         {t.description && <p className="text-xs text-muted mt-1 line-clamp-2 leading-relaxed">{t.description}</p>}
                       </div>
@@ -270,7 +287,19 @@ export default function TacticsLibrary() {
                   </div>
                   {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
-                      {scope === 'team' && (
+                      {personal.isPersonal(selected.id) && (
+                        <button
+                          onClick={() => addToTeam(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold border border-primary/20 transition-colors"
+                        ><Plus size={12} /> {t('libraries.addToTeam')}</button>
+                      )}
+                      {targetTeam && (
+                        <button
+                          onClick={() => addToTarget(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold border border-primary/20 transition-colors"
+                        ><Plus size={12} /> {t('libraries.addToNamedTeam', { team: targetTeam.name })}</button>
+                      )}
+                      {teamId && !personal.isPersonal(selected.id) && (
                         <button
                           onClick={() => copyToPersonal(selected.id)}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
@@ -378,11 +407,6 @@ export default function TacticsLibrary() {
         onConfirm={() => { if (confirmDeleteId) handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
         onCancel={() => setConfirmDeleteId(null)}
       />
-
-      {teamId && (
-        <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="tactic" teamId={teamId} teamItems={tactics}
-          onImported={b => setTactics(prev => [...prev, ...b.tactics.filter(x => !prev.some(p => p.id === x.id))])} />
-      )}
 
       <PlaybookManagementModal 
           isOpen={showPlaybookModal} 

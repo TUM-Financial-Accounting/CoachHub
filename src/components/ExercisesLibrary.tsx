@@ -15,9 +15,9 @@ import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import ExerciseSlideOver from "./ExerciseSlideOver"
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
-import { LibraryScopeBar } from "./LibraryScopeBar";
-import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { LibraryScopeBar, PersonalBadge } from "./LibraryScopeBar";
 import { useLibraryScope } from '../lib/useLibraryScope';
+import { usePersonalExtras } from '../lib/usePersonalExtras';
 
 // --- Services ---
 import { ExerciseService, LibraryService } from '../services';
@@ -33,12 +33,19 @@ import { useEquipmentLabel } from '../lib/useEquipmentLabel';
 
 // --- Helpers ---
 
-export default function ExercisesLibrary() {
+// personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
+export default function ExercisesLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
     const { t } = useTranslation();
     const equipmentLabel = useEquipmentLabel();
-    const { scope, setScope, team, teamId } = useLibraryScope();
-    const [showImport, setShowImport] = useState(false);
+    const { team, teamId, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
+    const addToTarget = (id: string) => {
+        if (!targetTeam) return;
+        LibraryService.importToTeam(targetTeam.id, { exercise: [id] })
+            .then(() => toast.success(t('libraries.addedToTeam', { team: targetTeam.name })))
+            .catch(() => toast.error(t('libraries.fromPersonalFailed')));
+    };
     const [exercises, setExercises] = useState<Exercise[]>([]);
+    const personal = usePersonalExtras('exercise', teamId, showPersonal, exercises);
     const [searchQuery, setSearchQuery] = useState('');
     const [activeIntensity, setActiveIntensity] = useState<string>('All');
     const [activeCategory, setActiveCategory] = useState<string>('All');
@@ -116,6 +123,7 @@ export default function ExercisesLibrary() {
             if (isEditing && formData.id) {
                 saved = await ExerciseService.update(formData.id, exerciseToSave);
                 setExercises(prev => prev.map(ex => ex.id === saved.id ? saved : ex));
+                personal.saved(saved);
                 toast.success(t('libraries.exerciseUpdated'));
             } else {
                 saved = await ExerciseService.create(exerciseToSave, teamId);
@@ -126,7 +134,21 @@ export default function ExercisesLibrary() {
         } catch (error) { toast.error(t('modals.saveFailed')); }
     };
 
+    const addToTeam = (id: string) => personal.addToTeam(id)
+        .then(b => {
+            // Linked basics, principles and tactics come along and belong in the form's pickers too
+            const merge = <T extends { id: string }>(prev: T[], add: T[]) => [...prev, ...add.filter(x => !prev.some(p => p.id === x.id))];
+            setExercises(prev => merge(prev, b.exercises));
+            setAllBasics(prev => merge(prev, b.basics.map(x => ({ id: x.id, name: x.name }))));
+            setAllPrinciples(prev => merge(prev, b.principles.map(x => ({ id: x.id, name: x.name }))));
+            setAllTactics(prev => merge(prev, b.tactics.map(x => ({ id: x.id, name: x.name }))));
+            setSelectedExercise(b.exercises[0] ?? null);
+            toast.success(t('libraries.fromPersonalDone', { count: 1 }));
+        })
+        .catch(() => toast.error(t('libraries.fromPersonalFailed')));
+
     const handleDeleteExercise = async (id: string) => {
+        personal.deleted(id);
         // Optimistic delete: remove from state immediately, restore on failure.
         const exercisesBefore = exercises;
         const selectedBefore = selectedExercise;
@@ -182,7 +204,7 @@ export default function ExercisesLibrary() {
     // stays empty (and hidden) until exercises start getting categorised.
     const usedCategories = EXERCISE_CATEGORIES.filter(cat => exercises.some(ex => ex.category === cat));
 
-    const filteredExercises = exercises.filter(ex => {
+    const filteredExercises = [...exercises, ...personal.extras].filter(ex => {
         const matchIntensity = activeIntensity === 'All' || ex.intensity === activeIntensity;
         const matchCategory = activeCategory === 'All' || ex.category === activeCategory;
         const matchSearch = ex.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -253,7 +275,7 @@ export default function ExercisesLibrary() {
                     </div>
                 </div>
                 <div className="flex items-center gap-3">
-                    <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>
+                    {!teamId && <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>}
                     <Button onClick={() => { resetForm(); setShowCreateModal(true) }} icon={<Plus size={18} />}>{t('libraries.addExercise')}</Button>
                 </div>
             </div>
@@ -329,7 +351,7 @@ export default function ExercisesLibrary() {
                 </div>
             )}
 
-            <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+            <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} />
 
             {/* Search */}
             <div className="flex-shrink-0">
@@ -341,7 +363,10 @@ export default function ExercisesLibrary() {
                     {filteredExercises.map((ex, idx) => (
                         <Card key={ex.id} animate delay={idx * 0.05} onClick={() => setSelectedExercise(ex)} className="p-6 cursor-pointer hover:border-primary/50 flex flex-col h-full group">
                             <div className="flex justify-between items-start mb-4 gap-2">
-                                <h3 className="font-bold text-lg text-foreground group-hover:text-primary transition-colors">{ex.name}</h3>
+                                <div className="min-w-0">
+                                    <h3 className="font-bold text-lg text-foreground group-hover:text-primary transition-colors">{ex.name}</h3>
+                                    {personal.isPersonal(ex.id) && <div className="mt-1"><PersonalBadge /></div>}
+                                </div>
                                 <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
                                     <span className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider border ${intensityMeta(ex.intensity).badge}`}>{ex.intensity}</span>
                                     {ex.category && (
@@ -382,7 +407,9 @@ export default function ExercisesLibrary() {
                 onClose={() => setSelectedExercise(null)}
                 onEdit={(ex) => { setSelectedExercise(null); openEditModal(ex); }}
                 onDelete={(id) => { setSelectedExercise(null); setConfirmDeleteId(id); }}
-                onCopyToPersonal={scope === 'team' ? id => LibraryService.copyToPersonal({ exercise: [id] })
+                onAddToTeam={targetTeam ? addToTarget
+                    : selectedExercise && personal.isPersonal(selectedExercise.id) ? id => { setSelectedExercise(null); addToTeam(id); } : undefined}
+                onCopyToPersonal={teamId && selectedExercise && !personal.isPersonal(selectedExercise.id) ? id => LibraryService.copyToPersonal({ exercise: [id] })
                     .then(() => toast.success(t('libraries.copiedToPersonal')))
                     .catch(() => toast.error(t('libraries.copyToPersonalFailed'))) : undefined}
             />
@@ -580,18 +607,6 @@ export default function ExercisesLibrary() {
                 onConfirm={() => { if (confirmDeleteId) handleDeleteExercise(confirmDeleteId); setConfirmDeleteId(null); }}
                 onCancel={() => setConfirmDeleteId(null)}
             />
-
-            {teamId && (
-                <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="exercise" teamId={teamId} teamItems={exercises}
-                    onImported={b => {
-                        // Linked basics, principles and tactics come along and belong in the form's pickers too
-                        const merge = <T extends { id: string }>(prev: T[], add: T[]) => [...prev, ...add.filter(x => !prev.some(p => p.id === x.id))];
-                        setExercises(prev => merge(prev, b.exercises));
-                        setAllBasics(prev => merge(prev, b.basics.map(x => ({ id: x.id, name: x.name }))));
-                        setAllPrinciples(prev => merge(prev, b.principles.map(x => ({ id: x.id, name: x.name }))));
-                        setAllTactics(prev => merge(prev, b.tactics.map(x => ({ id: x.id, name: x.name }))));
-                    }} />
-            )}
 
             <PlaybookManagementModal 
                 isOpen={showPlaybookModal} 

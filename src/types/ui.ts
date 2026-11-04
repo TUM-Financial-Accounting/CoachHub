@@ -3,7 +3,7 @@ import { InputHTMLAttributes, ReactNode } from "react";
 import { HTMLMotionProps } from "framer-motion";
 import { Exercise, TrainingSession, Player } from "./models";
 
-export type Page = 'login' | 'dashboard' | 'team' | 'calendar' | 'session-planner' | 'training' | 'basics' | 'principles' | 'tactics' | 'match' | 'vision' | 'statistics' | 'feedback' | 'admin' | 'settings';
+export type Page = 'login' | 'dashboard' | 'team' | 'calendar' | 'session-planner' | 'training' | 'basics' | 'principles' | 'tactics' | 'match' | 'vision' | 'statistics' | 'feedback' | 'admin' | 'settings' | 'my-library';
 
 export type Category = 'Players' | 'Sessions' | 'Exercises' | 'Basics' | 'Principles' | 'Tactics';
 
@@ -28,8 +28,9 @@ export interface ExerciseSlideOverProps {
   onClose: () => void;
   onEdit: (exercise: Exercise) => void;
   onDelete: (id: string) => void;
-  // Shown for team library items
+  // Team library items can be copied back; personal items shown in a team can be added to it
   onCopyToPersonal?: (id: string) => void;
+  onAddToTeam?: (id: string) => void;
 }
 
 export interface SessionSlideOverProps {

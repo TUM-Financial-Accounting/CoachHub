@@ -11,21 +11,35 @@ import { Input } from "./ui/Input";
 import { Modal } from "./ui/Modal";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { PlaybookManagementModal } from "./PlaybookManagementModal";
-import { LibraryScopeBar } from "./LibraryScopeBar";
-import { ImportFromPersonalModal } from "./ImportFromPersonalModal";
+import { LibraryScopeBar, PersonalBadge } from "./LibraryScopeBar";
 import { useLibraryScope } from '../lib/useLibraryScope';
+import { usePersonalExtras } from '../lib/usePersonalExtras';
 
 import {Basic} from "../types/models"
 import { LibraryService } from '../services';
 
-export default function BasicsLibrary() {
+// personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
+export default function BasicsLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
   const { t } = useTranslation();
-  const { scope, setScope, team, teamId } = useLibraryScope();
-  const [showImport, setShowImport] = useState(false);
+  const { team, teamId, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
+  const addToTarget = (id: string) => {
+      if (!targetTeam) return;
+      LibraryService.importToTeam(targetTeam.id, { basic: [id] })
+          .then(() => toast.success(t('libraries.addedToTeam', { team: targetTeam.name })))
+          .catch(() => toast.error(t('libraries.fromPersonalFailed')));
+  };
   const copyToPersonal = (id: string) => LibraryService.copyToPersonal({ basic: [id] })
     .then(() => toast.success(t('libraries.copiedToPersonal')))
     .catch(() => toast.error(t('libraries.copyToPersonalFailed')));
   const [basics, setBasics] = useState<Basic[]>([]);
+  const personal = usePersonalExtras('basic', teamId, showPersonal, basics);
+  const addToTeam = (id: string) => personal.addToTeam(id)
+    .then(b => {
+      setBasics(prev => [...prev, ...b.basics.filter(x => !prev.some(p => p.id === x.id))]);
+      setSelectedId(b.basics[0]?.id ?? null);
+      toast.success(t('libraries.fromPersonalDone', { count: 1 }));
+    })
+    .catch(() => toast.error(t('libraries.fromPersonalFailed')));
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -70,7 +84,8 @@ export default function BasicsLibrary() {
       let saved: Basic;
       if (isEditing && formData.id) {
         saved = await LibraryService.updateBasic(formData.id, basicToSave);
-        setBasics(prev => prev.map(b => b.id === saved.id ? saved : b));
+        setBasics(prev => prev.map(b => b.id === saved.id ? saved : b));
+        personal.saved(saved);
         toast.success(t('libraries.basicUpdated'));
       } else {
         saved = await LibraryService.createBasic(basicToSave, teamId);
@@ -83,6 +98,7 @@ export default function BasicsLibrary() {
   };
 
   const handleDelete = async (id: string) => {
+    personal.deleted(id);
     // Optimistic delete with rollback snapshot.
     const basicsBefore = basics;
     const selectedBefore = selectedId;
@@ -132,8 +148,8 @@ export default function BasicsLibrary() {
     setMediaPreview(basic.diagramUrl || null); setIsEditing(true); setShowCreateModal(true);
   };
 
-  const filtered = basics.filter(b => b.name.toLowerCase().includes(searchQuery.toLowerCase()));
-  const selected = basics.find(b => b.id === selectedId) ?? filtered[0] ?? null;
+  const filtered = [...basics, ...personal.extras].filter(b => b.name.toLowerCase().includes(searchQuery.toLowerCase()));
+  const selected = [...basics, ...personal.extras].find(b => b.id === selectedId) ?? filtered[0] ?? null;
 
   return (
     <div className="h-full w-full flex flex-col p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto gap-6 overflow-y-auto lg:overflow-hidden">
@@ -150,12 +166,12 @@ export default function BasicsLibrary() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>
+          {!teamId && <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>}
           <Button onClick={() => { closeModal(); setShowCreateModal(true); }} icon={<Plus size={18} />}>{t('libraries.addBasic')}</Button>
         </div>
       </div>
 
-      <LibraryScopeBar scope={scope} setScope={setScope} teamName={team?.name} onImport={() => setShowImport(true)} />
+      <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} />
 
       {/* Master / Detail */}
       <div className="grid grid-cols-12 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]">
@@ -193,6 +209,7 @@ export default function BasicsLibrary() {
                     <div className="pl-3 flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <p className={`text-sm font-bold truncate ${isSelected ? 'text-foreground' : 'text-foreground/90'}`}>{basic.name}</p>
+                        {personal.isPersonal(basic.id) && <div className="mt-1"><PersonalBadge /></div>}
                         <p className="text-xs text-muted mt-1.5 line-clamp-2 leading-relaxed">{basic.description}</p>
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">
@@ -234,7 +251,19 @@ export default function BasicsLibrary() {
                   <h2 className="text-2xl font-bold text-foreground tracking-tight">{selected.name}</h2>
                   {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
-                      {scope === 'team' && (
+                      {personal.isPersonal(selected.id) && (
+                        <button
+                          onClick={() => addToTeam(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold border border-primary/20 transition-colors"
+                        ><Plus size={12} /> {t('libraries.addToTeam')}</button>
+                      )}
+                      {targetTeam && (
+                        <button
+                          onClick={() => addToTarget(selected.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold border border-primary/20 transition-colors"
+                        ><Plus size={12} /> {t('libraries.addToNamedTeam', { team: targetTeam.name })}</button>
+                      )}
+                      {teamId && !personal.isPersonal(selected.id) && (
                         <button
                           onClick={() => copyToPersonal(selected.id)}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
@@ -407,11 +436,6 @@ export default function BasicsLibrary() {
         onConfirm={() => { if (confirmDeleteId) handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
         onCancel={() => setConfirmDeleteId(null)}
       />
-
-      {teamId && (
-        <ImportFromPersonalModal isOpen={showImport} onClose={() => setShowImport(false)} kind="basic" teamId={teamId} teamItems={basics}
-          onImported={b => setBasics(prev => [...prev, ...b.basics.filter(x => !prev.some(p => p.id === x.id))])} />
-      )}
 
       <PlaybookManagementModal 
           isOpen={showPlaybookModal} 

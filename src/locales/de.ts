@@ -2,6 +2,8 @@ import type { TranslationDict } from './en';
 
 export const de: TranslationDict = {
   nav: {
+    sectionPersonal: 'Persönlich',
+    myLibrary: 'Meine Bibliothek',
     sectionTeam: 'Mannschaft',
     sectionPlaybook: 'Playbook',
     sectionVision: 'Analyse',
@@ -583,13 +585,13 @@ export const de: TranslationDict = {
     },
   },
   libraries: {
-    scopeTeam: 'Team: {{team}}',
-    scopePersonal: 'Meine Bibliothek',
-    fromPersonal: 'Aus meiner Bibliothek',
-    fromPersonalTitle: 'Aus Ihrer persönlichen Bibliothek übernehmen',
-    fromPersonalHint: 'Die Kopien landen in der Bibliothek dieses Teams. Spätere Änderungen an Ihren persönlichen Einträgen wirken sich nicht darauf aus.',
-    fromPersonalEmpty: 'Alle Einträge Ihrer persönlichen Bibliothek sind bereits in diesem Team.',
-    fromPersonalConfirm: '{{count}} übernehmen',
+    myLibraryHint: 'Nur für Sie sichtbar. Einträge gelangen erst in ein Team, wenn Sie sie übernehmen.',
+    teamLibraryOf: 'Teambibliothek · {{team}}',
+    addToNamedTeam: 'In {{team}} übernehmen',
+    addedToTeam: 'In {{team}} übernommen',
+    showPersonal: 'Aus meiner Bibliothek anzeigen',
+    personalBadge: 'Persönlich',
+    addToTeam: 'Ins Team übernehmen',
     fromPersonalDone_one: '{{count}} Eintrag in die Teambibliothek übernommen',
     fromPersonalDone_other: '{{count}} Einträge in die Teambibliothek übernommen',
     fromPersonalFailed: 'Einträge konnten nicht übernommen werden',

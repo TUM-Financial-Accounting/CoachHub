@@ -31,6 +31,7 @@ import FeedbackView from './components/FeedbackView';
 import CalendarView from './components/CalendarView';
 import AdminView from './components/AdminView';
 import SettingsView from './components/SettingsView';
+import MyLibrary from './components/MyLibrary';
 import { Page } from './types/ui';
 
 // Services
@@ -222,11 +223,12 @@ function AppLayout({ currentPage, navigateToPage, handleLogout }: { currentPage:
     feedback:       <FeedbackView />,
     admin:          <AdminView />,
     settings:       <SettingsView />,
+    'my-library':   <MyLibrary />,
   };
 
   const isLoading = teamLoading || seasonLoading;
   // The personal library needs no team or season, so its pages open without one.
-  const guardExempt = (['feedback', 'admin', 'settings', 'training', 'basics', 'principles', 'tactics', 'vision'] as Page[]).includes(currentPage);
+  const guardExempt = (['feedback', 'admin', 'settings', 'training', 'basics', 'principles', 'tactics', 'vision', 'my-library'] as Page[]).includes(currentPage);
   const showNoSeasonGuard = !isLoading && !activeSeason && !guardExempt;
   const showNoTeamGuard = !isLoading && activeSeason && !activeTeam && !guardExempt;
 

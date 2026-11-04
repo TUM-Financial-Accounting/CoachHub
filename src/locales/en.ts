@@ -1,5 +1,7 @@
 export const en = {
   nav: {
+    sectionPersonal: 'Personal',
+    myLibrary: 'My library',
     sectionTeam: 'Team',
     sectionPlaybook: 'Playbook',
     sectionVision: 'Vision',
@@ -581,13 +583,13 @@ export const en = {
     },
   },
   libraries: {
-    scopeTeam: 'Team: {{team}}',
-    scopePersonal: 'My library',
-    fromPersonal: 'Add from my library',
-    fromPersonalTitle: 'Add from your personal library',
-    fromPersonalHint: 'The copies go into this team\'s library. Later changes to your personal items do not affect them.',
-    fromPersonalEmpty: 'Everything in your personal library is already in this team.',
-    fromPersonalConfirm: 'Add {{count}}',
+    myLibraryHint: 'Only you see this. Items reach a team only when you add them to it.',
+    teamLibraryOf: 'Team library · {{team}}',
+    addToNamedTeam: 'Add to {{team}}',
+    addedToTeam: 'Added to {{team}}',
+    showPersonal: 'Show my library',
+    personalBadge: 'Personal',
+    addToTeam: 'Add to team',
     fromPersonalDone_one: '{{count}} item added to the team library',
     fromPersonalDone_other: '{{count}} items added to the team library',
     fromPersonalFailed: 'Could not add the items',

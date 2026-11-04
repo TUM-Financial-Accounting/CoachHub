@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Home, Users, Calendar, CalendarDays, BookOpen, Lightbulb, Trophy, Target, LogOut, Clipboard, ChevronLeft, ChevronRight, ChevronDown, Sun, Moon, Monitor, BarChart2, MessageSquare, Globe, ShieldCheck, Settings } from 'lucide-react';
+import { Home, Users, Calendar, CalendarDays, BookOpen, Lightbulb, Trophy, Target, LogOut, Clipboard, ChevronLeft, ChevronRight, ChevronDown, Sun, Moon, Monitor, BarChart2, MessageSquare, Globe, ShieldCheck, Settings, Library } from 'lucide-react';
 import { Page, NavigationProps } from '../types/ui';
 import { motion, AnimatePresence } from 'framer-motion';
 import TeamSwitcher from './TeamSwitcher';
@@ -10,13 +10,13 @@ import { getStoredUserRole } from '../lib/utils';
 import { STORAGE_KEYS } from '../lib/storageKeys';
 import { emitAppEvent } from '../lib/appEvents';
 
-type NavGroupKey = 'nav.sectionTeam' | 'nav.sectionPlaybook' | 'nav.sectionVision' | 'nav.sectionSystem';
+type NavGroupKey = 'nav.sectionPersonal' | 'nav.sectionTeam' | 'nav.sectionPlaybook' | 'nav.sectionVision' | 'nav.sectionSystem';
 
 const NAV_GROUPS: {
   labelKey: NavGroupKey;
   items: {
     id: Page;
-    labelKey: 'nav.dashboard' | 'nav.statistics' | 'nav.squadRoster' | 'nav.calendar' | 'nav.training' | 'nav.matches' | 'nav.exercises' | 'nav.basics' | 'nav.principles' | 'nav.tactics' | 'nav.visionLibrary' | 'nav.settings' | 'nav.feedback' | 'nav.admin';
+    labelKey: 'nav.dashboard' | 'nav.statistics' | 'nav.squadRoster' | 'nav.calendar' | 'nav.training' | 'nav.matches' | 'nav.exercises' | 'nav.basics' | 'nav.principles' | 'nav.tactics' | 'nav.visionLibrary' | 'nav.settings' | 'nav.feedback' | 'nav.admin' | 'nav.myLibrary';
     icon: React.ElementType;
     color: string;
     activeBar: string;
@@ -24,6 +24,13 @@ const NAV_GROUPS: {
     superuserOnly?: boolean;
   }[]
 }[] = [
+  {
+    // First, so the coach's own space is easy to find and stays apart from the team below
+    labelKey: 'nav.sectionPersonal',
+    items: [
+      { id: 'my-library',      labelKey: 'nav.myLibrary',    icon: Library,   color: 'text-violet-500',  activeBar: 'bg-violet-500',  activeBg: 'bg-violet-500/15 dark:bg-violet-500/25' },
+    ]
+  },
   {
     labelKey: 'nav.sectionTeam',
     items: [
@@ -166,7 +173,8 @@ export default function Navigation({ currentPage, onNavigate, onLogout, isMobile
         {visibleGroups.map((group) => {
           const isOpen = !showHeaders || !closedGroups[group.labelKey];
           return (
-          <div key={group.labelKey} className="flex flex-col gap-1">
+          // In the phone drawer the team's own pages come before the personal group
+          <div key={group.labelKey} className={`flex flex-col gap-1 ${group.labelKey === 'nav.sectionTeam' ? 'max-md:order-first' : ''}`}>
             {showHeaders && (
               <button
                 type="button"

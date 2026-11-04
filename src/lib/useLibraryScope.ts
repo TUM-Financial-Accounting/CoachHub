@@ -2,34 +2,35 @@ import { useEffect, useState } from 'react';
 import { useTeam } from '../contexts/TeamContext';
 import { STORAGE_KEYS } from './storageKeys';
 
-export type LibraryScope = 'team' | 'personal';
-
-const readScope = (): LibraryScope => {
+const readFlag = (): boolean => {
   try {
-    return localStorage.getItem(STORAGE_KEYS.libraryScope) === 'personal' ? 'personal' : 'team';
+    return localStorage.getItem(STORAGE_KEYS.libraryShowPersonal) === '1';
   } catch {
-    return 'team';
+    return false;
   }
 };
 
 /**
- * Which library the library pages show: the active team's own, or the coach's personal one.
- * Without an active team only the personal library exists. The choice is shared by all library pages.
+ * Library pages list the active team's library; "show my library" adds the coach's personal items.
+ * Without an active team, or on "Meine Bibliothek" (personalOnly), the page is the personal library.
+ * The toggle is shared by all library pages.
  */
-export function useLibraryScope() {
+export function useLibraryScope(personalOnly = false) {
   const { activeTeam } = useTeam();
-  const [chosen, setChosen] = useState<LibraryScope>(readScope);
+  const [chosen, setChosen] = useState<boolean>(readFlag);
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEYS.libraryScope, chosen); } catch { /* private mode */ }
+    try { localStorage.setItem(STORAGE_KEYS.libraryShowPersonal, chosen ? '1' : '0'); } catch { /* private mode */ }
   }, [chosen]);
 
-  const scope: LibraryScope = activeTeam ? chosen : 'personal';
+  const team = personalOnly ? null : activeTeam;
   return {
-    scope,
-    setScope: setChosen,
-    team: activeTeam,
+    team,
     // undefined = the personal library, which is what the services expect
-    teamId: scope === 'team' ? activeTeam?.id : undefined,
+    teamId: team?.id,
+    showPersonal: !!team && chosen,
+    setShowPersonal: setChosen,
+    // On the personal page, items can be added to the team picked in the sidebar
+    targetTeam: personalOnly ? activeTeam : null,
   };
 }

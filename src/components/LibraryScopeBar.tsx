@@ -1,40 +1,44 @@
 import { useTranslation } from 'react-i18next';
-import { Download, User, Users } from 'lucide-react';
-import { Button } from './ui/Button';
-import type { LibraryScope } from '../lib/useLibraryScope';
+import { Users } from 'lucide-react';
 
 interface Props {
-  scope: LibraryScope;
-  setScope: (scope: LibraryScope) => void;
+  showPersonal: boolean;
+  setShowPersonal: (show: boolean) => void;
   teamName?: string;
-  onImport?: () => void;
 }
 
-// Switches a library page between the active team's library and the personal one.
-export function LibraryScopeBar({ scope, setScope, teamName, onImport }: Props) {
+// Adds the coach's personal items to a team library page. Without a team there is nothing to toggle.
+export function LibraryScopeBar({ showPersonal, setShowPersonal, teamName }: Props) {
   const { t } = useTranslation();
   if (!teamName) return null;
 
-  const tab = (value: LibraryScope, label: string, icon: React.ReactNode) => (
-    <button
-      type="button"
-      onClick={() => setScope(value)}
-      aria-pressed={scope === value}
-      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${scope === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-foreground'}`}
-    >
-      {icon}<span className="truncate max-w-[16rem]">{label}</span>
-    </button>
-  );
-
   return (
-    <div className="flex flex-wrap items-center gap-3 flex-shrink-0">
-      <div className="flex items-center gap-1 p-1 rounded-xl bg-surface-hover border border-border">
-        {tab('team', t('libraries.scopeTeam', { team: teamName }), <Users size={13} />)}
-        {tab('personal', t('libraries.scopePersonal'), <User size={13} />)}
-      </div>
-      {scope === 'team' && onImport && (
-        <Button variant="secondary" onClick={onImport} icon={<Download size={16} />}>{t('libraries.fromPersonal')}</Button>
-      )}
+    <div className="flex flex-wrap items-center gap-3 flex-shrink-0 w-fit cursor-pointer select-none">
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-primary/10 text-primary border border-primary/20">
+        <Users size={13} />{t('libraries.teamLibraryOf', { team: teamName })}
+      </span>
+      <span className="flex items-center gap-3">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={showPersonal}
+        onClick={() => setShowPersonal(!showPersonal)}
+        className={`relative w-9 h-5 rounded-full transition-colors ${showPersonal ? 'bg-primary' : 'bg-surface-hover border border-border'}`}
+      >
+        <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${showPersonal ? 'left-[18px]' : 'left-0.5'}`} />
+      </button>
+      <span className="text-sm font-medium text-foreground" onClick={() => setShowPersonal(!showPersonal)}>{t('libraries.showPersonal')}</span>
+      </span>
     </div>
+  );
+}
+
+// Marks a personal item listed inside a team library.
+export function PersonalBadge() {
+  const { t } = useTranslation();
+  return (
+    <span className="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-violet-500/10 text-violet-500 border border-violet-500/20 shrink-0">
+      {t('libraries.personalBadge')}
+    </span>
   );
 }
