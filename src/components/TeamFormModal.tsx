@@ -20,7 +20,9 @@ export default function TeamFormModal({ isOpen, onClose, onSuccess }: TeamFormMo
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'create' | 'clone'>('create');
   const [formData, setFormData] = useState({ name: '' });
-  const [selectedSeasonId, setSelectedSeasonId] = useState<string>(activeSeason?.id || (seasons[0]?.id || 'NEW_SEASON'));
+  // A shared team's season belongs to another coach; new teams go into one of the coach's own.
+  const ownActiveSeason = activeSeason && seasons.some(s => s.id === activeSeason.id) ? activeSeason : null;
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string>(ownActiveSeason?.id || (seasons[0]?.id || 'NEW_SEASON'));
   const [newSeasonName, setNewSeasonName] = useState('');
   const [sourceTeamId, setSourceTeamId] = useState<string>('');
   const [availableTeamsForCloning, setAvailableTeamsForCloning] = useState<any[]>([]);
@@ -35,15 +37,15 @@ export default function TeamFormModal({ isOpen, onClose, onSuccess }: TeamFormMo
   // Sync selected season when modal opens
   React.useEffect(() => {
     if (isOpen) {
-      if (activeSeason) {
-        setSelectedSeasonId(activeSeason.id);
+      if (ownActiveSeason) {
+        setSelectedSeasonId(ownActiveSeason.id);
       } else if (seasons.length > 0) {
         setSelectedSeasonId(seasons[0].id);
       } else {
         setSelectedSeasonId('NEW_SEASON');
       }
     }
-  }, [isOpen, activeSeason, seasons]);
+  }, [isOpen, ownActiveSeason, seasons]);
 
   const isCreatingNewSeason = selectedSeasonId === 'NEW_SEASON';
 

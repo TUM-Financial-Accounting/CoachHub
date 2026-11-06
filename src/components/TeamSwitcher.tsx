@@ -1,11 +1,14 @@
 import { useTeam } from '../contexts/TeamContext';
+import { useSeason } from '../contexts/SeasonContext';
+import { Team } from '../types/models';
 import { Users } from 'lucide-react';
 import { Select } from './ui/Select';
 import { useTranslation } from 'react-i18next';
 import { emitAppEvent } from '../lib/appEvents';
 
 export default function TeamSwitcher({ collapsed }: { collapsed: boolean }) {
-  const { teams, activeTeam, setActiveTeamId, loading } = useTeam();
+  const { teams, accessibleTeams, activeTeam, selectTeam, loading } = useTeam();
+  const { activeSeason } = useSeason();
   const { t } = useTranslation();
 
   if (loading) return <div className="h-10 animate-pulse bg-surface-hover rounded-xl mx-2 my-2"></div>;
@@ -18,7 +21,18 @@ export default function TeamSwitcher({ collapsed }: { collapsed: boolean }) {
      );
   }
 
-  const options = teams.map(t => ({ label: t.name, value: t.id }));
+  // Before /teams/accessible has answered, fall back to this season's own teams.
+  const known: Team[] = accessibleTeams.length > 0
+    ? accessibleTeams
+    : teams.map(team => ({ ...team, seasonName: activeSeason?.name }));
+  const bySeason = (a: Team, b: Team) => (b.seasonName || '').localeCompare(a.seasonName || '') || a.name.localeCompare(b.name);
+  const label = (team: Team) => team.seasonName ? `${team.name} · ${team.seasonName}` : team.name;
+  const own = known.filter(team => team.isOwner).sort(bySeason);
+  const shared = known.filter(team => !team.isOwner).sort(bySeason);
+  const options: { label: string; value: string; group?: string; hint?: string }[] = [
+    ...own.map(team => ({ label: label(team), value: team.id, group: shared.length ? t('sharing.myTeams') : undefined })),
+    ...shared.map(team => ({ label: label(team), value: team.id, group: t('sharing.sharedWithMe'), hint: t('sharing.ownerHint', { name: team.ownerName }) })),
+  ];
   // Add a special "Create New Team" option
   options.push({ label: `+ ${t('modals.createTeamBtn')}`, value: 'CREATE_NEW' });
 
@@ -30,7 +44,7 @@ export default function TeamSwitcher({ collapsed }: { collapsed: boolean }) {
            </span>
         </div>
         <Select 
-           placeholder={teams.length === 0 ? t('nav.noTeamsYet') : t('nav.selectTeam')}
+           placeholder={known.length === 0 ? t('nav.noTeamsYet') : t('nav.selectTeam')}
            value={activeTeam?.id || ''}
            options={options}
            onChange={(val) => {
@@ -38,7 +52,8 @@ export default function TeamSwitcher({ collapsed }: { collapsed: boolean }) {
                  // Trigger team creation modal
                  emitAppEvent('open-create-team');
               } else {
-                 setActiveTeamId(String(val));
+                 const team = known.find(k => k.id === String(val));
+                 if (team) selectTeam(team);
               }
            }}
         />

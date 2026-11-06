@@ -291,7 +291,7 @@ export default function PlayerSlideOver({ player, computedAttendance, onClose, o
                         </div>
 
                         {/* Footer actions */}
-                        <div className="flex-shrink-0 px-6 py-4 border-t border-border bg-surface-hover/50 flex gap-3">
+                        {onEdit && onDelete && <div className="flex-shrink-0 px-6 py-4 border-t border-border bg-surface-hover/50 flex gap-3">
                             <button
                                 onClick={() => onEdit(player)}
                                 className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors shadow-lg shadow-indigo-500/20"
@@ -304,7 +304,7 @@ export default function PlayerSlideOver({ player, computedAttendance, onClose, o
                             >
                                 <Trash2 size={15} />
                             </button>
-                        </div>
+                        </div>}
                     </motion.aside>
                 </>
             )}

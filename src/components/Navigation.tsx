@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Home, Users, Calendar, CalendarDays, BookOpen, Lightbulb, Trophy, Target, LogOut, Clipboard, ChevronLeft, ChevronRight, ChevronDown, Sun, Moon, Monitor, BarChart2, MessageSquare, Globe, ShieldCheck, Settings, Library } from 'lucide-react';
+import { Home, Users, Calendar, CalendarDays, BookOpen, Lightbulb, Trophy, Target, LogOut, Clipboard, ChevronLeft, ChevronRight, ChevronDown, Sun, Moon, Monitor, BarChart2, MessageSquare, Globe, ShieldCheck, Settings, Library, CalendarRange } from 'lucide-react';
 import { Page, NavigationProps } from '../types/ui';
 import { motion, AnimatePresence } from 'framer-motion';
 import TeamSwitcher from './TeamSwitcher';
@@ -16,7 +16,7 @@ const NAV_GROUPS: {
   labelKey: NavGroupKey;
   items: {
     id: Page;
-    labelKey: 'nav.dashboard' | 'nav.statistics' | 'nav.squadRoster' | 'nav.calendar' | 'nav.training' | 'nav.matches' | 'nav.exercises' | 'nav.basics' | 'nav.principles' | 'nav.tactics' | 'nav.visionLibrary' | 'nav.settings' | 'nav.feedback' | 'nav.admin' | 'nav.myLibrary';
+    labelKey: 'nav.dashboard' | 'nav.statistics' | 'nav.squadRoster' | 'nav.calendar' | 'nav.training' | 'nav.matches' | 'nav.exercises' | 'nav.basics' | 'nav.principles' | 'nav.tactics' | 'nav.visionLibrary' | 'nav.settings' | 'nav.feedback' | 'nav.admin' | 'nav.myLibrary' | 'nav.myCalendar';
     icon: React.ElementType;
     color: string;
     activeBar: string;
@@ -29,6 +29,7 @@ const NAV_GROUPS: {
     labelKey: 'nav.sectionPersonal',
     items: [
       { id: 'my-library',      labelKey: 'nav.myLibrary',    icon: Library,   color: 'text-violet-500',  activeBar: 'bg-violet-500',  activeBg: 'bg-violet-500/15 dark:bg-violet-500/25' },
+      { id: 'my-calendar',     labelKey: 'nav.myCalendar',   icon: CalendarRange, color: 'text-violet-500', activeBar: 'bg-violet-500', activeBg: 'bg-violet-500/15 dark:bg-violet-500/25' },
     ]
   },
   {

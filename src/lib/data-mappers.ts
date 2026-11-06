@@ -1,5 +1,5 @@
 // src/lib/data-mappers.ts
-import { Player, TrainingSession, Basic, Principle, Tactic, Exercise, Match, MatchDetails, MatchRating, SelectorItem, CalendarEvent, Feedback, AdminFeedbackItem, AdminUser, AdminStats, GoogleStatus, GoogleSyncResult, Season, Team, Vision, TopPerformer, SuggestedFormation, MatchSubstitution, TrainingAttendance } from '../types/models';
+import { Player, TrainingSession, Basic, Principle, Tactic, Exercise, Match, MatchDetails, MatchRating, SelectorItem, CalendarEvent, Feedback, AdminFeedbackItem, AdminUser, AdminStats, GoogleStatus, GoogleSyncResult, Season, Team, TeamMembers, ReceivedInvite, CalendarItem, Vision, TopPerformer, SuggestedFormation, MatchSubstitution, TrainingAttendance } from '../types/models';
 import { DEFAULT_INTENSITY } from './domain';
 import { joinCsv, splitCsv } from './csv';
 import { DEFAULT_FORMATION } from './formations';
@@ -403,6 +403,36 @@ export const mapTeamFromApi = (t: any): Team => ({
   name: t.name || '',
   formation: t.formation || DEFAULT_FORMATION,
   seasonId: t.season_id || undefined,
+  isOwner: t.is_owner !== false,
+  ownerName: t.owner_name || undefined,
+  seasonName: t.season_name || undefined,
+});
+
+export const mapTeamMembersFromApi = (m: any): TeamMembers => ({
+  members: (m.members || []).map((u: any) => ({
+    userId: u.user_id, name: u.name || u.email || '', email: u.email || '', role: u.role === 'owner' ? 'owner' : 'member', isMe: !!u.is_me,
+  })),
+  invites: (m.invites || []).map((i: any) => ({ id: i.id, email: i.email || '', expiresAt: i.expires_at || '' })),
+});
+
+export const mapReceivedInviteFromApi = (i: any): ReceivedInvite => ({
+  id: i.id,
+  teamId: i.team_id,
+  teamName: i.team_name || '',
+  seasonName: i.season_name || '',
+  invitedBy: i.invited_by || '',
+  expiresAt: i.expires_at || '',
+});
+
+export const mapCalendarItemFromApi = (c: any): CalendarItem => ({
+  kind: c.kind === 'match' || c.kind === 'event' ? c.kind : 'training',
+  id: c.id,
+  teamId: c.team_id || undefined,
+  date: c.date || '',
+  startTime: c.start_time || '',
+  endTime: c.end_time || '',
+  title: c.title || '',
+  location: c.location || '',
 });
 
 export const mapTeamToApi = (t: Pick<Team, 'name'> & Partial<Team>) => ({

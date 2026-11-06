@@ -104,9 +104,12 @@ export function Select({ label, error, options, value, onChange, className, plac
                 className="z-[100] bg-surface backdrop-blur-xl border border-border rounded-xl shadow-2xl overflow-hidden"
               >
                 <div className="max-h-60 overflow-y-auto custom-scrollbar p-1">
-                  {options.map((opt) => (
+                  {options.map((opt, i) => (
+                    <div key={opt.value}>
+                    {opt.group && opt.group !== options[i - 1]?.group && (
+                      <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-muted uppercase tracking-widest">{opt.group}</div>
+                    )}
                     <div
-                      key={opt.value}
                       onClick={() => {
                         onChange(opt.value);
                         setIsOpen(false);
@@ -118,8 +121,12 @@ export function Select({ label, error, options, value, onChange, className, plac
                           : "text-foreground/80 hover:bg-surface-hover hover:text-foreground"
                       )}
                     >
-                      <span>{opt.label}</span>
+                      <span className="min-w-0">
+                        {opt.label}
+                        {opt.hint && <span className={cn("block text-[11px]", value === opt.value ? "text-white/70" : "text-muted")}>{opt.hint}</span>}
+                      </span>
                       {value === opt.value && <Check size={14} className="shrink-0" />}
+                    </div>
                     </div>
                   ))}
                 </div>

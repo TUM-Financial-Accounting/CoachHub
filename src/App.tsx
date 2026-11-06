@@ -32,6 +32,8 @@ import CalendarView from './components/CalendarView';
 import AdminView from './components/AdminView';
 import SettingsView from './components/SettingsView';
 import MyLibrary from './components/MyLibrary';
+import MyCalendar from './components/MyCalendar';
+import { PendingInvites, ReadOnlyBanner } from './components/PendingInvites';
 import { Page } from './types/ui';
 
 // Services
@@ -224,11 +226,13 @@ function AppLayout({ currentPage, navigateToPage, handleLogout }: { currentPage:
     admin:          <AdminView />,
     settings:       <SettingsView />,
     'my-library':   <MyLibrary />,
+    'my-calendar':  <MyCalendar onNavigate={navigateToPage} />,
   };
 
   const isLoading = teamLoading || seasonLoading;
   // The personal library needs no team or season, so its pages open without one.
-  const guardExempt = (['feedback', 'admin', 'settings', 'training', 'basics', 'principles', 'tactics', 'vision', 'my-library'] as Page[]).includes(currentPage);
+  const guardExempt = (['feedback', 'admin', 'settings', 'training', 'basics', 'principles', 'tactics', 'vision', 'my-library', 'my-calendar'] as Page[]).includes(currentPage);
+  const personalPage = (['feedback', 'admin', 'settings', 'vision', 'my-library', 'my-calendar'] as Page[]).includes(currentPage);
   const showNoSeasonGuard = !isLoading && !activeSeason && !guardExempt;
   const showNoTeamGuard = !isLoading && activeSeason && !activeTeam && !guardExempt;
 
@@ -258,6 +262,9 @@ function AppLayout({ currentPage, navigateToPage, handleLogout }: { currentPage:
               <Menu size={20} />
             </button>
           </div>
+
+          <PendingInvites />
+          {!personalPage && <ReadOnlyBanner />}
 
           <AnimatePresence mode="wait">
             {showNoSeasonGuard ? (

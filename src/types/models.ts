@@ -11,6 +11,49 @@ export interface Team {
   name: string;
   formation: string;
   seasonId?: string;
+  // Set by /teams/accessible; a team from /teams is always the coach's own.
+  isOwner: boolean;
+  ownerName?: string;
+  seasonName?: string;
+}
+
+export interface TeamMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: 'owner' | 'member';
+  isMe: boolean;
+}
+
+export interface TeamInvite {
+  id: string;
+  email: string;
+  expiresAt: string;
+}
+
+export interface TeamMembers {
+  members: TeamMember[];
+  invites: TeamInvite[];
+}
+
+export interface ReceivedInvite {
+  id: string;
+  teamId: string;
+  teamName: string;
+  seasonName: string;
+  invitedBy: string;
+  expiresAt: string;
+}
+
+export interface CalendarItem {
+  kind: 'training' | 'match' | 'event';
+  id: string;
+  teamId?: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  title: string;
+  location: string;
 }
 
 export interface Player {

@@ -5,10 +5,11 @@ interface Props {
   showPersonal: boolean;
   setShowPersonal: (show: boolean) => void;
   teamName?: string;
+  readOnly?: boolean;
 }
 
 // Adds the coach's personal items to a team library page. Without a team there is nothing to toggle.
-export function LibraryScopeBar({ showPersonal, setShowPersonal, teamName }: Props) {
+export function LibraryScopeBar({ showPersonal, setShowPersonal, teamName, readOnly }: Props) {
   const { t } = useTranslation();
   if (!teamName) return null;
 
@@ -17,7 +18,7 @@ export function LibraryScopeBar({ showPersonal, setShowPersonal, teamName }: Pro
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-primary/10 text-primary border border-primary/20">
         <Users size={13} />{t('libraries.teamLibraryOf', { team: teamName })}
       </span>
-      <span className="flex items-center gap-3">
+      {!readOnly && <span className="flex items-center gap-3">
       <button
         type="button"
         role="switch"
@@ -28,7 +29,7 @@ export function LibraryScopeBar({ showPersonal, setShowPersonal, teamName }: Pro
         <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${showPersonal ? 'left-[18px]' : 'left-0.5'}`} />
       </button>
       <span className="text-sm font-medium text-foreground" onClick={() => setShowPersonal(!showPersonal)}>{t('libraries.showPersonal')}</span>
-      </span>
+      </span>}
     </div>
   );
 }

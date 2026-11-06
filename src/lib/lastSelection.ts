@@ -28,7 +28,9 @@ export function saveLastSelection(): void {
     const teamId = localStorage.getItem(STORAGE_KEYS.activeTeamId);
     if (!seasonId && !teamId) return;
 
-    localStorage.setItem(stashKey(email), JSON.stringify({ seasonId, teamId }));
+    // A shared team's season is not in the coach's own list; without it the season could not be shown again.
+    const guestSeason = localStorage.getItem(STORAGE_KEYS.guestSeason);
+    localStorage.setItem(stashKey(email), JSON.stringify({ seasonId, teamId, ...(guestSeason ? { guestSeason } : {}) }));
   } catch {
     // Corrupt JSON or full storage — remembering the selection is best-effort.
   }
@@ -43,9 +45,10 @@ export function restoreLastSelection(email: string): void {
   try {
     const raw = localStorage.getItem(stashKey(email));
     if (!raw) return;
-    const { seasonId, teamId } = JSON.parse(raw) as { seasonId?: string | null; teamId?: string | null };
+    const { seasonId, teamId, guestSeason } = JSON.parse(raw) as { seasonId?: string | null; teamId?: string | null; guestSeason?: string };
     if (seasonId) localStorage.setItem(STORAGE_KEYS.activeSeasonId, seasonId);
     if (teamId) localStorage.setItem(STORAGE_KEYS.activeTeamId, teamId);
+    if (guestSeason) localStorage.setItem(STORAGE_KEYS.guestSeason, guestSeason);
   } catch {
     // Ignore a corrupt stash — the providers will pick sensible defaults.
   }

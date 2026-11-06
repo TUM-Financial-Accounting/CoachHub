@@ -14,6 +14,8 @@ export interface CalendarItem {
   endTime: string;    // HH:MM — ignored when allDay
   subtitle?: string;
   allDay?: boolean;
+  // Overrides the kind colour, e.g. a team colour in the personal calendar.
+  color?: string;
 }
 
 interface WeekCalendarProps {
@@ -119,6 +121,9 @@ export function snapStartMinutes(opts: {
   return Math.max(earliest, Math.min(snapped, latest));
 }
 
+const colorStyle = (color?: string) =>
+  color ? { backgroundColor: `${color}26`, borderColor: `${color}80` } : undefined;
+
 function EventBlock({ item, top, height, left, width, compact, onItemClick, canDrag }: {
   item: CalendarItem;
   top: number;
@@ -140,12 +145,12 @@ function EventBlock({ item, top, height, left, width, compact, onItemClick, canD
     <button
       ref={drag}
       onClick={onItemClick ? () => onItemClick(item) : undefined}
-      style={{ top, height, left, width, opacity: isDragging ? 0.35 : undefined }}
-      className={`absolute rounded-md border px-1.5 py-0.5 text-left overflow-hidden flex gap-1 transition-colors ${KIND_STYLES[item.kind]} ${
+      style={{ top, height, left, width, opacity: isDragging ? 0.35 : undefined, ...colorStyle(item.color) }}
+      className={`absolute rounded-md border px-1.5 py-0.5 text-left overflow-hidden flex gap-1 transition-colors ${item.color ? 'text-foreground' : KIND_STYLES[item.kind]} ${
         canDrag ? 'cursor-grab active:cursor-grabbing' : onItemClick ? 'cursor-pointer' : 'cursor-default'
       }`}
     >
-      <span className={`w-1 rounded-full flex-shrink-0 ${KIND_BAR[item.kind]}`} />
+      <span className={`w-1 rounded-full flex-shrink-0 ${item.color ? '' : KIND_BAR[item.kind]}`} style={item.color ? { backgroundColor: item.color } : undefined} />
       <span className="min-w-0">
         <span className="block text-[11px] font-semibold leading-tight truncate">{item.title || '—'}</span>
         {!compact && height > 32 && (
@@ -402,7 +407,8 @@ export default function WeekCalendar({
                         type="button"
                         onClick={onItemClick ? () => onItemClick(item) : undefined}
                         title={item.subtitle ? `${item.title} · ${item.subtitle}` : item.title}
-                        className={`w-full rounded border px-1.5 py-0.5 text-left text-[10px] font-semibold leading-tight truncate transition-colors ${KIND_STYLES[item.kind]} ${onItemClick ? 'cursor-pointer' : 'cursor-default'}`}
+                        style={colorStyle(item.color)}
+                        className={`w-full rounded border px-1.5 py-0.5 text-left text-[10px] font-semibold leading-tight truncate transition-colors ${item.color ? 'text-foreground' : KIND_STYLES[item.kind]} ${onItemClick ? 'cursor-pointer' : 'cursor-default'}`}
                       >
                         {item.title}
                       </button>

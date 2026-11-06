@@ -15,3 +15,4 @@ export * from './event-service';
 export * from './admin-service';
 export * from './google-service';
 export * from './vision-service';
+export * from './sharing-service';

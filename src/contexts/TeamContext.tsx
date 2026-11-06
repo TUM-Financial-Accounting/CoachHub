@@ -1,22 +1,29 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { TeamService } from '../services';
+import { SharingService, TeamService } from '../services';
 import { Team } from '../types/models';
 import { useSeason } from './SeasonContext';
 import { bootPrefetch } from '../lib/bootPrefetch';
 import { STORAGE_KEYS } from '../lib/storageKeys';
 
 interface TeamContextProps {
+  // The coach's own teams in the active season.
   teams: Team[];
+  // Own teams of every season plus the teams shared with the coach.
+  accessibleTeams: Team[];
   activeTeam: Team | null;
   setActiveTeamId: (id: string) => void;
+  // Switches to a team and to its season.
+  selectTeam: (team: Team) => void;
   refreshTeams: () => Promise<void>;
   loading: boolean;
 }
 
 const TeamContext = createContext<TeamContextProps>({
   teams: [],
+  accessibleTeams: [],
   activeTeam: null,
   setActiveTeamId: () => {},
+  selectTeam: () => {},
   refreshTeams: async () => {},
   loading: true
 });
@@ -43,6 +50,15 @@ const TEAMS_CACHE_KEY = STORAGE_KEYS.teamsCache;
   }
 })();
 
+function readAccessibleTeams(): Team[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.accessibleTeamsCache) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function persistTeamCache() {
   try {
     const obj: Record<string, Team[]> = {};
@@ -54,7 +70,7 @@ function persistTeamCache() {
 }
 
 export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated: boolean }> = ({ children, isAuthenticated }) => {
-  const { activeSeason, loading: seasonsLoading } = useSeason();
+  const { seasons, activeSeason, showSeason, leaveGuestSeason, loading: seasonsLoading } = useSeason();
   // Seed from the persisted cache if we can — this is what makes the team
   // list show up immediately on reload instead of waiting for /teams.
   const initialSeasonKey = (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEYS.activeSeasonId)) || NO_SEASON_KEY;
@@ -62,6 +78,11 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
   const [teams, setTeams] = useState<Team[]>(initialTeams);
   const [activeTeamIdState, setActiveTeamIdState] = useState<string | null>(() => localStorage.getItem(STORAGE_KEYS.activeTeamId));
   const [loading, setLoading] = useState(initialTeams.length === 0);
+  const [accessibleTeams, setAccessibleTeams] = useState<Team[]>(readAccessibleTeams);
+  const accessibleRef = useRef(accessibleTeams);
+  accessibleRef.current = accessibleTeams;
+  // The cached list may still hold a team the coach was removed from; shared teams open only once it is confirmed.
+  const [accessibleFresh, setAccessibleFresh] = useState(false);
 
   // Track the in-flight request so a fast season switch doesn't overwrite
   // the newest result with a stale one.
@@ -72,20 +93,48 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
     localStorage.setItem(STORAGE_KEYS.activeTeamId, id);
   };
 
-  const applyTeams = (data: Team[]) => {
+  const applyTeams = (data: Team[], seasonId?: string) => {
     setTeams(data);
+    // A shared team is never in `data`; it stays selected while its season is open.
+    const isOpenSharedTeam = (id: string | null) =>
+      !!id && accessibleRef.current.some(t => t.id === id && !t.isOwner && t.seasonId === seasonId);
     if (data.length > 0) {
       // Use the latest setActiveTeamIdState read via the functional setter to
       // avoid stale closure on rapid season switches.
       setActiveTeamIdState(prev => {
-        if (prev && data.find(t => t.id === prev)) return prev;
+        if (prev && (data.find(t => t.id === prev) || isOpenSharedTeam(prev))) return prev;
         const next = data[0].id;
         localStorage.setItem(STORAGE_KEYS.activeTeamId, next);
         return next;
       });
     } else {
-      setActiveTeamIdState(null);
-      localStorage.removeItem(STORAGE_KEYS.activeTeamId);
+      setActiveTeamIdState(prev => {
+        if (isOpenSharedTeam(prev)) return prev;
+        localStorage.removeItem(STORAGE_KEYS.activeTeamId);
+        return null;
+      });
+    }
+  };
+
+  const refreshAccessible = async () => {
+    try {
+      const data = await SharingService.getAccessibleTeams();
+      accessibleRef.current = data;
+      setAccessibleTeams(data);
+      try { localStorage.setItem(STORAGE_KEYS.accessibleTeamsCache, JSON.stringify(data)); } catch {}
+      return data;
+    } catch (e) {
+      console.error("Failed to load shared teams", e);
+      return accessibleRef.current;
+    } finally {
+      setAccessibleFresh(true);
+    }
+  };
+
+  const selectTeam = (team: Team) => {
+    setActiveTeamId(team.id);
+    if (team.seasonId && team.seasonId !== activeSeason?.id) {
+      showSeason({ id: team.seasonId, name: team.seasonName || '' });
     }
   };
 
@@ -98,7 +147,7 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
     // then re-fetch in the background to refresh.
     const cached = teamCache.get(seasonKey);
     if (cached) {
-      applyTeams(cached);
+      applyTeams(cached, activeSeason?.id);
       setLoading(false);
     } else {
       setLoading(true);
@@ -108,14 +157,18 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
       // First refresh after boot: pick up the prefetched in-flight request
       // if it was fired with the same season we want.
       const prefetched = bootPrefetch.takeTeams(activeSeason?.id);
-      const data = prefetched
-        ? await prefetched
-        : await TeamService.getAll(activeSeason?.id);
+      const [data, accessible] = await Promise.all([
+        prefetched ?? TeamService.getAll(activeSeason?.id),
+        refreshAccessible(),
+      ]);
       // Drop the response if a newer request has started since we kicked off.
       if (myRequest !== requestIdRef.current) return;
+      // A guest season outlives its shared team only until we notice the team is gone (left or removed).
+      const isGuest = !!activeSeason && !seasons.some(s => s.id === activeSeason.id);
+      if (isGuest && !accessible.some(t => t.seasonId === activeSeason.id)) leaveGuestSeason();
       teamCache.set(seasonKey, data);
       persistTeamCache();
-      applyTeams(data);
+      applyTeams(data, activeSeason?.id);
     } catch (e) {
       console.error("Failed to load teams", e);
     } finally {
@@ -133,10 +186,17 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
     refreshTeams();
   }, [isAuthenticated, activeSeason, seasonsLoading]);
 
-  const activeTeam = teams.find(t => t.id === activeTeamIdState) || null;
+  // The accessible list also covers an own team of another season right after selectTeam, before /teams answers.
+  const fromAccessible = teams.some(t => t.id === activeTeamIdState)
+    ? undefined
+    : accessibleTeams.find(t => t.id === activeTeamIdState && t.seasonId === activeSeason?.id);
+  const waitingForShared = !!fromAccessible && !fromAccessible.isOwner && !accessibleFresh;
+  const activeTeam = teams.find(t => t.id === activeTeamIdState)
+    || (waitingForShared ? undefined : fromAccessible)
+    || null;
 
   return (
-    <TeamContext.Provider value={{ teams, activeTeam, setActiveTeamId, refreshTeams, loading }}>
+    <TeamContext.Provider value={{ teams, accessibleTeams, activeTeam, setActiveTeamId, selectTeam, refreshTeams, loading: loading || waitingForShared }}>
         {children}
     </TeamContext.Provider>
   );

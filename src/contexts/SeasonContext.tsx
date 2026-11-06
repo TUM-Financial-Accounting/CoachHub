@@ -10,6 +10,10 @@ interface SeasonContextProps {
   seasons: Season[];
   activeSeason: Season | null;
   setActiveSeasonId: (id: string) => void;
+  // Opens any season, also one that is not the coach's own (the season of a shared team).
+  showSeason: (season: Season) => void;
+  // Back to the coach's own seasons once no shared team needs the guest season.
+  leaveGuestSeason: () => void;
   refreshSeasons: () => Promise<void>;
   loading: boolean;
 }
@@ -18,6 +22,8 @@ const SeasonContext = createContext<SeasonContextProps>({
   seasons: [],
   activeSeason: null,
   setActiveSeasonId: () => {},
+  showSeason: () => {},
+  leaveGuestSeason: () => {},
   refreshSeasons: async () => {},
   loading: true
 });
@@ -37,6 +43,15 @@ function readSeasonsCache(): Season[] | null {
   }
 }
 
+function readGuestSeason(): Season | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.guestSeason);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const SeasonProvider: React.FC<{ children: React.ReactNode, isAuthenticated: boolean }> = ({ children, isAuthenticated }) => {
   // Seed from localStorage so the season switcher and downstream consumers
   // render with real data on the very first paint after a reload.
@@ -44,6 +59,7 @@ export const SeasonProvider: React.FC<{ children: React.ReactNode, isAuthenticat
   const [seasons, setSeasons] = useState<Season[]>(cached ?? []);
   const [activeSeasonIdState, setActiveSeasonIdState] = useState<string | null>(() => localStorage.getItem(STORAGE_KEYS.activeSeasonId));
   const [loading, setLoading] = useState(!cached); // already have data → not loading
+  const [guestSeason, setGuestSeason] = useState<Season | null>(readGuestSeason);
 
   const refreshSeasons = async () => {
     if (!isAuthenticated) return;
@@ -55,10 +71,11 @@ export const SeasonProvider: React.FC<{ children: React.ReactNode, isAuthenticat
       setSeasons(data);
       try { localStorage.setItem(SEASONS_CACHE_KEY, JSON.stringify(data)); } catch {}
       if (data.length > 0) {
-        if (!activeSeasonIdState || !data.find((s: Season) => s.id === activeSeasonIdState)) {
+        const isGuest = !!activeSeasonIdState && guestSeason?.id === activeSeasonIdState;
+        if (!isGuest && (!activeSeasonIdState || !data.find((s: Season) => s.id === activeSeasonIdState))) {
           setActiveSeasonId(data[0].id);
         }
-      } else {
+      } else if (guestSeason?.id !== activeSeasonIdState) {
          setActiveSeasonIdState(null);
          localStorage.removeItem(STORAGE_KEYS.activeSeasonId);
       }
@@ -78,10 +95,32 @@ export const SeasonProvider: React.FC<{ children: React.ReactNode, isAuthenticat
     localStorage.setItem(STORAGE_KEYS.activeSeasonId, id);
   }
 
-  const activeSeason = seasons.find(s => s.id === activeSeasonIdState) || null;
+  const showSeason = (season: Season) => {
+    if (!seasons.some(s => s.id === season.id)) {
+      setGuestSeason(season);
+      try { localStorage.setItem(STORAGE_KEYS.guestSeason, JSON.stringify(season)); } catch {}
+    }
+    setActiveSeasonId(season.id);
+  }
+
+  const leaveGuestSeason = () => {
+    if (!guestSeason) return;
+    setGuestSeason(null);
+    try { localStorage.removeItem(STORAGE_KEYS.guestSeason); } catch {}
+    if (activeSeasonIdState !== guestSeason.id) return;
+    if (seasons.length > 0) {
+      setActiveSeasonId(seasons[0].id);
+    } else {
+      setActiveSeasonIdState(null);
+      localStorage.removeItem(STORAGE_KEYS.activeSeasonId);
+    }
+  }
+
+  const activeSeason = seasons.find(s => s.id === activeSeasonIdState)
+    || (guestSeason && guestSeason.id === activeSeasonIdState ? guestSeason : null);
 
   return (
-    <SeasonContext.Provider value={{ seasons, activeSeason, setActiveSeasonId, refreshSeasons, loading }}>
+    <SeasonContext.Provider value={{ seasons, activeSeason, setActiveSeasonId, showSeason, leaveGuestSeason, refreshSeasons, loading }}>
         {children}
     </SeasonContext.Provider>
   );

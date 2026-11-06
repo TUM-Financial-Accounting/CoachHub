@@ -18,6 +18,7 @@ import { TrainingSession, MatchDetails, CalendarEvent, Player } from '../types/m
 import { Page } from '../types/ui';
 import { TrainingService, MatchService, EventService, PlayerService } from '../services';
 import { useTeam } from '../contexts/TeamContext';
+import { useTeamAccess } from '../lib/useTeamAccess';
 import { useSeason } from '../contexts/SeasonContext';
 import { useSettings } from '../contexts/SettingsContext';
 import { weekStartOf } from '../lib/settings';
@@ -49,6 +50,7 @@ const emptyForm = {
 export default function CalendarView({ onNavigate }: CalendarViewProps) {
   const { t, i18n } = useTranslation();
   const { activeTeam } = useTeam();
+  const { canEdit } = useTeamAccess();
   const { activeSeason } = useSeason();
   const { settings } = useSettings();
 
@@ -240,7 +242,7 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
   const handleItemClick = (item: CalendarItem) => {
     if (item.kind === 'event') {
       const ev = events.find(e => e.id === item.id);
-      if (ev) openEditEvent(ev);
+      if (ev && canEdit) openEditEvent(ev);
     } else if (item.kind === 'training') {
       onNavigate('session-planner');
     } else if (item.kind === 'birthday') {
@@ -462,9 +464,9 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
             <p className="text-sm text-muted mt-0.5">{t('page.calendarSubtitle')}</p>
           </div>
         </div>
-        <Button onClick={() => openCreate()} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">
+        {canEdit && <Button onClick={() => openCreate()} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">
           {t('calendar.newEvent')}
-        </Button>
+        </Button>}
       </div>
 
       {/* Toolbar: week nav + legend */}
@@ -498,9 +500,9 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
           items={items}
           startHour={settings.dayStartHour}
           endHour={settings.dayEndHour}
-          onSlotClick={(date, hour) => openCreate(date, hour)}
+          onSlotClick={canEdit ? (date, hour) => openCreate(date, hour) : undefined}
           onItemClick={handleItemClick}
-          onItemMove={handleItemMove}
+          onItemMove={canEdit ? handleItemMove : undefined}
         />
       </div>
 

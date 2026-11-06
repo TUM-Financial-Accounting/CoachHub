@@ -222,12 +222,12 @@ export default function SessionSlideOver({
 
                         {/* Footer */}
                         <div className="flex-shrink-0 px-6 py-4 border-t border-border-subtle bg-overlay flex gap-2">
-                            <button
+                            {onEdit && <button
                                 onClick={() => onEdit(session)}
                                 className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-semibold transition-colors shadow-lg shadow-cyan-500/20"
                             >
                                 <Edit2 size={15} /> {t('common.edit')}
-                            </button>
+                            </button>}
                             <button
                                 onClick={() => onExportPDF(session)}
                                 className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-hover hover:bg-surface-hover text-foreground border border-border-subtle text-sm font-semibold transition-all"
@@ -235,13 +235,13 @@ export default function SessionSlideOver({
                             >
                                 <Download size={15} />
                             </button>
-                            <button
+                            {onDelete && <button
                                 onClick={() => onDelete(session.id)}
                                 className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-hover hover:bg-rose-500/10 text-muted hover:text-rose-400 border border-border-subtle hover:border-rose-500/20 text-sm font-semibold transition-all"
                                 title={t('common.delete')}
                             >
                                 <Trash2 size={15} />
-                            </button>
+                            </button>}
                         </div>
                     </motion.aside>
                 </>

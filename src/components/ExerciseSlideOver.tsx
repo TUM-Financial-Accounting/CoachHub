@@ -13,7 +13,7 @@ import { intensityMeta } from '../lib/domain';
 // javascript: URL smuggled in via playbook import) is treated as a relative
 // API path, which renders it inert.
 
-export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete, onCopyToPersonal, onAddToTeam }: ExerciseSlideOverProps) {
+export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete, onCopyToPersonal, onAddToTeam, readOnly }: ExerciseSlideOverProps) {
     const { t } = useTranslation();
     const equipmentLabel = useEquipmentLabel();
     const intensity = exercise ? intensityMeta(exercise.intensity) : null;
@@ -187,7 +187,7 @@ export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete,
                         </div>
 
                         {/* Footer */}
-                        {exercise.isCustom && (
+                        {exercise.isCustom && !readOnly && (
                             <div className="flex-shrink-0 px-6 py-4 border-t border-border bg-surface-hover/50 flex gap-3">
                                 <button
                                     onClick={() => onEdit(exercise)}

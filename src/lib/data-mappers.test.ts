@@ -26,6 +26,9 @@ import {
   mapSeasonFromApi,
   mapTeamFromApi,
   mapTeamToApi,
+  mapTeamMembersFromApi,
+  mapReceivedInviteFromApi,
+  mapCalendarItemFromApi,
   mapFeedbackFromApi,
   mapFeedbackToApi,
   mapVisionFromApi,
@@ -511,13 +514,37 @@ describe('google calendar mappers', () => {
 describe('team and season mappers', () => {
   it('round-trips a team through seasonId', () => {
     const team = mapTeamFromApi({ id: 't1', name: 'U15', formation: '4-3-3', season_id: 's1' });
-    expect(team).toEqual({ id: 't1', name: 'U15', formation: '4-3-3', seasonId: 's1' });
+    expect(team).toEqual({ id: 't1', name: 'U15', formation: '4-3-3', seasonId: 's1', isOwner: true });
     expect(mapTeamToApi(team)).toEqual({ name: 'U15', formation: '4-3-3', season_id: 's1' });
   });
 
   it('fills a default formation and sends a missing season as null', () => {
     expect(mapTeamFromApi({ id: 't1', name: 'U15' }).formation).toBe('4-4-2');
     expect(mapTeamToApi({ name: 'U17' })).toEqual({ name: 'U17', formation: '4-4-2', season_id: null });
+  });
+
+  it('maps a shared team with its owner and season name', () => {
+    const team = mapTeamFromApi({ id: 't1', name: 'U15', season_id: 's9', season_name: '2026/27', owner_name: 'Anna', is_owner: false });
+    expect(team).toMatchObject({ isOwner: false, ownerName: 'Anna', seasonName: '2026/27' });
+    expect(mapTeamToApi(team)).toEqual({ name: 'U15', formation: '4-4-2', season_id: 's9' });
+  });
+
+  it('maps members, pending invites and received invites', () => {
+    expect(mapTeamMembersFromApi({
+      members: [{ user_id: 'u1', name: 'Anna', email: 'a@x', role: 'owner' }, { user_id: 'u2', email: 'b@x', role: 'member', is_me: true }],
+      invites: [{ id: 'i1', email: 'c@x', expires_at: '2026-11-18T10:00:00' }],
+    })).toEqual({
+      members: [{ userId: 'u1', name: 'Anna', email: 'a@x', role: 'owner', isMe: false }, { userId: 'u2', name: 'b@x', email: 'b@x', role: 'member', isMe: true }],
+      invites: [{ id: 'i1', email: 'c@x', expiresAt: '2026-11-18T10:00:00' }],
+    });
+    expect(mapReceivedInviteFromApi({ id: 'i1', team_id: 't1', team_name: 'U15', invited_by: 'Anna' }))
+      .toEqual({ id: 'i1', teamId: 't1', teamName: 'U15', seasonName: '', invitedBy: 'Anna', expiresAt: '' });
+  });
+
+  it('maps a calendar item and falls back to training for an unknown kind', () => {
+    expect(mapCalendarItemFromApi({ kind: 'match', id: 'm1', team_id: 't1', date: '2026-09-05', start_time: '11:00', title: 'SV Nord' }))
+      .toEqual({ kind: 'match', id: 'm1', teamId: 't1', date: '2026-09-05', startTime: '11:00', endTime: '', title: 'SV Nord', location: '' });
+    expect(mapCalendarItemFromApi({ kind: '?', id: 'x' }).kind).toBe('training');
   });
 
   it('maps a season', () => {

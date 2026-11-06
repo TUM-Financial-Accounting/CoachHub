@@ -19,6 +19,10 @@ export default function SeasonSwitcher({ collapsed }: { collapsed: boolean }) {
   }
 
   const options = seasons.map(s => ({ label: s.name, value: s.id }));
+  // The season of a shared team is not one of the coach's own, but it is the one being shown.
+  if (activeSeason && !seasons.some(s => s.id === activeSeason.id)) {
+     options.unshift({ label: activeSeason.name, value: activeSeason.id });
+  }
   options.push({ label: `+ ${t('modals.createSeasonBtn')}`, value: 'CREATE_NEW' });
 
   return (
@@ -29,7 +33,7 @@ export default function SeasonSwitcher({ collapsed }: { collapsed: boolean }) {
            </span>
         </div>
         <Select 
-           placeholder={seasons.length === 0 ? t('nav.noSeasonsYet') : t('nav.selectSeason')}
+           placeholder={seasons.length === 0 && !activeSeason ? t('nav.noSeasonsYet') : t('nav.selectSeason')}
            value={activeSeason?.id || ''}
            options={options}
            onChange={(val) => {

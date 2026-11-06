@@ -13,6 +13,7 @@ import { Player, TrainingSession, Match, CalendarEvent } from "../types/models";
 import { Page } from "../types/ui";
 import { PlayerService, TrainingService, MatchService, EventService } from '../services';
 import { useTeam } from '../contexts/TeamContext';
+import { useTeamAccess } from '../lib/useTeamAccess';
 import { useSeason } from '../contexts/SeasonContext';
 import { useSettings } from '../contexts/SettingsContext';
 import { weekStartOf } from '../lib/settings';
@@ -31,6 +32,7 @@ interface DashboardProps {
 export default function Dashboard({ onNavigate }: DashboardProps) {
   const { t, i18n } = useTranslation();
   const { activeTeam } = useTeam();
+  const { canEdit } = useTeamAccess();
   const { activeSeason } = useSeason();
   const { settings } = useSettings();
   const [players, setPlayers] = useState<Player[]>([]);
@@ -230,7 +232,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         </div>
         
         <div className="flex flex-wrap items-center gap-3">
-          {activeTeam && (
+          {activeTeam && canEdit && (
             <Button
               variant="danger"
               onClick={() => setShowDeleteTeam(true)}
@@ -250,13 +252,13 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             {t('team.addTeam')}
           </Button>
 
-          <Button
+          {canEdit && <Button
             onClick={() => onNavigate('team')}
             icon={<Plus size={16} />}
             className="shadow-lg shadow-blue-500/20"
           >
             {t('team.addPlayer')}
-          </Button>
+          </Button>}
         </div>
       </div>
 

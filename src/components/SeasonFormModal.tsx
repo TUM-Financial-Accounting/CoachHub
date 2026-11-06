@@ -37,7 +37,7 @@ export default function SeasonFormModal({ isOpen, onClose, onSuccess }: { isOpen
 
       const newSeason = await SeasonService.create({ name });
       
-      if (carryOverTeam && activeTeam) {
+      if (carryOverTeam && activeTeam?.isOwner) {
         await TeamService.clone(activeTeam.id, newSeason.id);
       }
 
@@ -66,7 +66,7 @@ export default function SeasonFormModal({ isOpen, onClose, onSuccess }: { isOpen
           required 
         />
 
-        {activeTeam && (
+        {activeTeam?.isOwner && (
           <div className="bg-surface-raised/50 p-4 rounded-xl border border-border">
             <label className="flex items-start gap-3 cursor-pointer group">
               <div className="pt-0.5">

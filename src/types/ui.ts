@@ -3,7 +3,7 @@ import { InputHTMLAttributes, ReactNode } from "react";
 import { HTMLMotionProps } from "framer-motion";
 import { Exercise, TrainingSession, Player } from "./models";
 
-export type Page = 'login' | 'dashboard' | 'team' | 'calendar' | 'session-planner' | 'training' | 'basics' | 'principles' | 'tactics' | 'match' | 'vision' | 'statistics' | 'feedback' | 'admin' | 'settings' | 'my-library';
+export type Page = 'login' | 'dashboard' | 'team' | 'calendar' | 'session-planner' | 'training' | 'basics' | 'principles' | 'tactics' | 'match' | 'vision' | 'statistics' | 'feedback' | 'admin' | 'settings' | 'my-library' | 'my-calendar';
 
 export type Category = 'Players' | 'Sessions' | 'Exercises' | 'Basics' | 'Principles' | 'Tactics';
 
@@ -31,6 +31,7 @@ export interface ExerciseSlideOverProps {
   // Team library items can be copied back; personal items shown in a team can be added to it
   onCopyToPersonal?: (id: string) => void;
   onAddToTeam?: (id: string) => void;
+  readOnly?: boolean;
 }
 
 export interface SessionSlideOverProps {
@@ -39,8 +40,9 @@ export interface SessionSlideOverProps {
   allExercises: Exercise[];
   isPast: boolean;
   onClose: () => void;
-  onEdit: (session: TrainingSession) => void;
-  onDelete: (id: string) => void;
+  // Left out for a read-only (shared) team.
+  onEdit?: (session: TrainingSession) => void;
+  onDelete?: (id: string) => void;
   onExportPDF: (session: TrainingSession) => void;
 }
 
@@ -98,7 +100,8 @@ export interface ModalProps {
 export interface SelectProps {
   label?: string;
   error?: string;
-  options: { label: string; value: string | number }[];
+  // Consecutive options with the same `group` are listed under that heading.
+  options: { label: string; value: string | number; group?: string; hint?: string }[];
   value?: string | number;
   onChange: (value: string | number) => void;
   className?: string;
@@ -119,6 +122,7 @@ export interface PlayerSlideOverProps {
   player: Player | null;
   computedAttendance: Record<string, number>;
   onClose: () => void;
-  onEdit: (player: Player) => void;
-  onDelete: (id: string) => void;
+  // Left out for a read-only (shared) team: the footer actions disappear.
+  onEdit?: (player: Player) => void;
+  onDelete?: (id: string) => void;
 }

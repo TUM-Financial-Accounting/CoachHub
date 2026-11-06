@@ -12,7 +12,7 @@ function storedCoachName(): string {
   }
 }
 
-export async function loadSeasonReport(team: { id: string; name: string }, season: { id: string; name: string }): Promise<SeasonReport> {
+export async function loadSeasonReport(team: { id: string; name: string; isOwner?: boolean; ownerName?: string }, season: { id: string; name: string }): Promise<SeasonReport> {
   const today = todayISO();
   const [players, matches, sessions, exercises, calendarEvents, ratings, substitutions, attendance] = await Promise.all([
     PlayerService.getAll(team.id, season.id),
@@ -30,7 +30,8 @@ export async function loadSeasonReport(team: { id: string; name: string }, seaso
   return buildSeasonReport({
     teamName: team.name,
     seasonName: season.name,
-    coachName: storedCoachName(),
+    // A shared team's report names its head coach, not the co-coach printing it.
+    coachName: team.isOwner === false ? team.ownerName ?? '' : storedCoachName(),
     today,
     players,
     matches,

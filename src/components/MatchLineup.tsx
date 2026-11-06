@@ -16,6 +16,7 @@ import { DatePicker } from "./ui/DatePicker";
 import { TimePicker } from "./ui/TimePicker";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { useTeam } from '../contexts/TeamContext';
+import { useTeamAccess } from '../lib/useTeamAccess';
 import { useSeason } from '../contexts/SeasonContext';
 import { Player, MatchDetails, MatchRating, PositionSlot, LineupPlayer, FormationSource } from "../types/models";
 import { PlayerService, MatchService, FormationService } from "../services";
@@ -95,6 +96,7 @@ function PositionSlotComponent({ slot, player, onDrop, onRemove, onClick, readOn
 export default function MatchLineup() {
   const { t } = useTranslation();
   const { activeTeam } = useTeam();
+  const { canEdit } = useTeamAccess();
   const { activeSeason } = useSeason();
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const [lineup, setLineup] = useState<Map<string, LineupPlayer>>(new Map());
@@ -166,7 +168,7 @@ export default function MatchLineup() {
       PlayerService.getAll(activeTeam.id, activeSeason.id),
       MatchService.getAll(activeTeam.id, activeSeason.id),
       MatchService.getSuggestedFormation(activeTeam.id),
-      FormationService.getAll(),
+      FormationService.getAll(activeTeam.id),
       MatchService.getSeasonRatings(activeTeam.id, activeSeason.id).catch(() => [] as MatchRating[]),
     ]).then(([mappedPlayers, mappedMatches, suggestedData, formations, seasonRatings]) => {
       setAllPlayers(mappedPlayers);
@@ -349,7 +351,9 @@ useEffect(() => {
   // Check if currently viewing a past match
   const isMatchPast = useMemo(() => !!matchDetails && isPast(matchDetails.date), [matchDetails]);
   // Read-only only once the coach confirms the match, not as soon as its date passes.
-  const isLocked = !!matchDetails?.locked;
+  const isConfirmed = !!matchDetails?.locked;
+  // A shared team is view-only throughout, like a confirmed match.
+  const isLocked = isConfirmed || !canEdit;
 
   const handleSetLocked = async (locked: boolean) => {
     if (!matchDetails) return;
@@ -515,7 +519,7 @@ useEffect(() => {
             </div>
         </div>
         <div className="flex flex-wrap gap-3">
-            <Button onClick={handleOpenCreate} variant="secondary" icon={<Plus size={18} />}>{t('matches.createMatch')}</Button>
+            {canEdit && <Button onClick={handleOpenCreate} variant="secondary" icon={<Plus size={18} />}>{t('matches.createMatch')}</Button>}
             {isMatchPast && !isLocked && (
               <Button onClick={() => setShowStatsModal(true)} variant="secondary" icon={<Trophy size={18} />}>{t('matches.recordStats')}</Button>
             )}
@@ -525,7 +529,7 @@ useEffect(() => {
             {isMatchPast && !isLocked && (
               <Button onClick={() => setConfirmLock(true)} variant="secondary" icon={<Lock size={18} />}>{t('matches.confirmMatch')}</Button>
             )}
-            {isLocked && (
+            {isConfirmed && canEdit && (
               <Button onClick={() => setConfirmLock(false)} variant="ghost" icon={<Unlock size={18} />}>{t('matches.unlockMatch')}</Button>
             )}
         </div>
@@ -550,9 +554,9 @@ useEffect(() => {
                             )}
                           </div>
                         )}
-                        {isLocked ? (
+                        {isConfirmed ? (
                           <span className="flex items-center gap-1 text-[10px] font-bold text-slate-500 bg-slate-500/10 px-2 py-1 rounded border border-slate-500/20 uppercase tracking-widest"><Lock size={11} /> {t('matches.lockedBadge')}</span>
-                        ) : (
+                        ) : canEdit && (
                           <button onClick={handleOpenEdit} className="p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-surface-hover transition-colors"><Edit2 size={16} /></button>
                         )}
                     </div>
@@ -575,7 +579,7 @@ useEffect(() => {
               <span className="text-3xl font-bold text-emerald-400 font-mono tracking-tight">{currentFormation}</span>
               {/* Also shown for past matches so the played formation can be
                   recorded retroactively. */}
-              <button
+              {canEdit && <button
                 ref={formationBtnRef}
                 onClick={handleToggleFormationPicker}
                 className={`p-1.5 rounded-lg border transition-colors ${
@@ -585,7 +589,7 @@ useEffect(() => {
                 }`}
               >
                 <ChevronDown size={14} className={`transition-transform duration-200 ${showFormationPicker ? 'rotate-180' : ''}`} />
-              </button>
+              </button>}
               </div>
               <p className="text-[10px] text-muted mt-0.5">{formationSourceLabel(formationSource)}</p>
             </div>
@@ -635,13 +639,13 @@ useEffect(() => {
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
-                            <button
+                            {canEdit && <button
                               onClick={e => { e.stopPropagation(); setConfirmDeleteMatch(match); }}
                               className="p-1.5 rounded-lg text-muted/50 hover:text-rose-500 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition-all"
                               title={t('common.delete')}
                             >
                               <Trash2 size={13} />
-                            </button>
+                            </button>}
                             {matchDetails?.id === match.id && <ChevronRight size={14} className="text-blue-400" />}
                           </div>
                       </div>

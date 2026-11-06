@@ -21,7 +21,7 @@ import { LibraryService } from '../services';
 // personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
 export default function BasicsLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
   const { t } = useTranslation();
-  const { team, teamId, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
+  const { team, teamId, readOnly, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
   const addToTarget = (id: string) => {
       if (!targetTeam) return;
       LibraryService.importToTeam(targetTeam.id, { basic: [id] })
@@ -167,11 +167,11 @@ export default function BasicsLibrary({ personalOnly = false }: { personalOnly?:
         </div>
         <div className="flex items-center gap-3">
           {!teamId && <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>}
-          <Button onClick={() => { closeModal(); setShowCreateModal(true); }} icon={<Plus size={18} />}>{t('libraries.addBasic')}</Button>
+          {!readOnly && <Button onClick={() => { closeModal(); setShowCreateModal(true); }} icon={<Plus size={18} />}>{t('libraries.addBasic')}</Button>}
         </div>
       </div>
 
-      <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} />
+      <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} readOnly={readOnly} />
 
       {/* Master / Detail */}
       <div className="grid grid-cols-12 gap-6 lg:flex-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]">
@@ -214,7 +214,7 @@ export default function BasicsLibrary({ personalOnly = false }: { personalOnly?:
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">
                         {isSelected && <ChevronRight size={14} className="text-sky-500 mt-0.5" />}
-                        {basic.isCustom && (
+                        {basic.isCustom && !readOnly && (
                           <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity mt-1">
                             <button
                               onClick={e => { e.stopPropagation(); openEdit(basic); }}
@@ -249,7 +249,7 @@ export default function BasicsLibrary({ personalOnly = false }: { personalOnly?:
               <div className="p-6 border-b border-sky-500/20 bg-sky-500/5">
                 <div className="flex items-start justify-between gap-4">
                   <h2 className="text-2xl font-bold text-foreground tracking-tight">{selected.name}</h2>
-                  {selected.isCustom && (
+                  {selected.isCustom && !readOnly && (
                     <div className="flex gap-2 shrink-0">
                       {personal.isPersonal(selected.id) && (
                         <button

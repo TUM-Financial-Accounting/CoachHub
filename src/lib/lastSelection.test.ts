@@ -67,6 +67,24 @@ describe('saveLastSelection', () => {
   });
 });
 
+describe('shared team selection', () => {
+  it('round-trips the guest season of a shared team', () => {
+    signIn();
+    const guest = JSON.stringify({ id: 'owner-season', name: '2026/27' });
+    localStorage.setItem('activeSeasonId', 'owner-season');
+    localStorage.setItem('activeTeamId', 'shared-team');
+    localStorage.setItem('guest-season', guest);
+
+    saveLastSelection();
+    ['activeSeasonId', 'activeTeamId', 'guest-season'].forEach(k => localStorage.removeItem(k));
+    restoreLastSelection('coach@club.de');
+
+    expect(localStorage.getItem('activeSeasonId')).toBe('owner-season');
+    expect(localStorage.getItem('activeTeamId')).toBe('shared-team');
+    expect(localStorage.getItem('guest-season')).toBe(guest);
+  });
+});
+
 describe('restoreLastSelection', () => {
   it('copies a stashed selection back into the live keys', () => {
     localStorage.setItem(STASH, JSON.stringify({ seasonId: 'season-9', teamId: 'team-9' }));

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, Edit2, Plus, Trash2, Camera, Shield, Hash, Ruler, Weight, User, TrendingUp, Users, ChevronUp, ChevronDown, ChevronsUpDown, Check, Star, UserPlus } from 'lucide-react';
+import { Search, Edit2, Plus, Trash2, UserCog, Camera, Shield, Hash, Ruler, Weight, User, TrendingUp, Users, ChevronUp, ChevronDown, ChevronsUpDown, Check, Star, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -15,6 +15,7 @@ import { uploadFile } from "../lib/uploadFile";
 import { PlayerRowSkeleton } from "./ui/Skeleton";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import PlayerSlideOver from "./PlayerSlideOver";
+import TeamMembersModal from "./TeamMembersModal";
 import { Player, Team } from '../types/models';
 import { Page } from '../types/ui';
 import { PlayerService, TrainingService } from '../services';
@@ -24,6 +25,7 @@ import { uuid } from '../lib/uuid';
 import { PLAYER_POSITIONS, PLAYER_STATUSES, emptyPlayer, perfStyle, statusStyle } from '../lib/domain';
 import { attendanceRates, indexAttendance } from '../lib/attendance';
 import { emitAppEvent } from '../lib/appEvents';
+import { useTeamAccess } from '../lib/useTeamAccess';
 
 export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page) => void }) {
     const { t } = useTranslation();
@@ -49,6 +51,11 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
     const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
+    const [showMembers, setShowMembers] = useState(false);
+    const { canEdit } = useTeamAccess();
+
+    // The pool and trial players are the viewer's own, not the shared team's.
+    useEffect(() => { if (!canEdit) setViewMode('squad'); }, [canEdit]);
 
     const handleSort = (key: SortKey) => {
         if (sortKey === key) {
@@ -386,12 +393,15 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                     </div>
                 </div>
                 <div className="flex items-center gap-3">
+                    {activeTeam && <Button variant="secondary" onClick={() => setShowMembers(true)} icon={<UserCog size={18} />}>{t('sharing.membersBtn')}</Button>}
+                    {canEdit && <>
                     <Button onClick={() => onNavigate('session-planner')} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">{t('nav.training')}</Button>
                     <Button variant="secondary" onClick={openCreate} icon={<Plus size={18} />} disabled={!activeTeam && viewMode !== 'trial'}>{t('team.playerCol')}</Button>
+                    </>}
                 </div>
             </div>
 
-            <div className="flex items-center p-1 bg-surface-hover border border-border rounded-2xl w-fit flex-shrink-0">
+            {canEdit && <div className="flex items-center p-1 bg-surface-hover border border-border rounded-2xl w-fit flex-shrink-0">
                 <button 
                     onClick={() => setViewMode('squad')}
                     className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${viewMode === 'squad' ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/20' : 'text-muted hover:text-foreground'}`}
@@ -410,7 +420,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                 >
                     {t('team.trialPlayers')}
                 </button>
-            </div>
+            </div>}
 
             <div className="flex-shrink-0">
                 <Input icon={<Search size={18} />} placeholder={t('team.searchPlaceholder')} value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
@@ -446,7 +456,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                         </button>
                                     </th>
                                 ))}
-                                <th className="px-6 py-4 text-right">{t('team.actionsCol')}</th>
+                                {canEdit && <th className="px-6 py-4 text-right">{t('team.actionsCol')}</th>}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
@@ -470,7 +480,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                                         : !activeTeam ? t('team.addTeamPrompt') : searchQuery ? t('team.searchPrompt') : t('team.addPlayerPrompt')}
                                                 </p>
                                             </div>
-                                            {!searchQuery && (
+                                            {!searchQuery && canEdit && (
                                                 <button
                                                     onClick={(!activeTeam && viewMode !== 'trial') ? () => emitAppEvent('open-create-team') : openCreate}
                                                     className="mt-2 px-4 py-2 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 text-sm font-medium hover:bg-indigo-500/20 transition-colors"
@@ -558,9 +568,9 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                                         </div>
                                                     ) : (
                                                         <div
-                                                            className="flex items-center gap-3 group/perf cursor-pointer"
-                                                            onClick={() => { setEditingPerf(player.id); setPerfDraft(player.performance); }}
-                                                            title={t('team.clickToEdit')}
+                                                            className={`flex items-center gap-3 group/perf ${canEdit ? 'cursor-pointer' : ''}`}
+                                                            onClick={canEdit ? () => { setEditingPerf(player.id); setPerfDraft(player.performance); } : undefined}
+                                                            title={canEdit ? t('team.clickToEdit') : undefined}
                                                         >
                                                             <div className="flex-1 w-24 h-1.5 bg-surface-hover rounded-full overflow-hidden">
                                                                 <div className={`h-full rounded-full ${perfStyle(player.performance).bar} ${perfStyle(player.performance).glow}`} style={{ width: `${player.performance * 10}%` }}></div>
@@ -583,7 +593,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                         {viewMode === 'squad' && (
                                             <td className="px-6 py-4"><span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${statusStyle(player.status)}`}>{t(`status.${player.status}`)}</span></td>
                                         )}
-                                        <td className="px-6 py-4 text-right">
+                                        {canEdit && <td className="px-6 py-4 text-right">
                                             <div className="flex justify-end gap-2">
                                                 <button onClick={() => openEdit(player)} className="p-2 hover:bg-blue-500/10 text-muted/60 hover:text-blue-500 rounded-lg transition-colors" title={t('team.editProfile')}><Edit2 size={16} /></button>
                                                 {viewMode === 'squad' ? (
@@ -597,7 +607,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                                     </>
                                                 )}
                                             </div>
-                                        </td>
+                                        </td>}
                                     </motion.tr>
                                 ))}
                             </AnimatePresence>
@@ -807,9 +817,10 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                 player={selectedPlayer}
                 computedAttendance={computedAttendance}
                 onClose={() => setSelectedPlayer(null)}
-                onEdit={(p) => { setSelectedPlayer(null); openEdit(p); }}
-                onDelete={(id) => { setSelectedPlayer(null); setConfirmRemoveId(id); }}
+                onEdit={canEdit ? (p) => { setSelectedPlayer(null); openEdit(p); } : undefined}
+                onDelete={canEdit ? (id) => { setSelectedPlayer(null); setConfirmRemoveId(id); } : undefined}
             />
+            <TeamMembersModal isOpen={showMembers} onClose={() => setShowMembers(false)} />
 
             <Modal
                 isOpen={!!duplicatePlayer}

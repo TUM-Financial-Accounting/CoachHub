@@ -37,7 +37,7 @@ import { useEquipmentLabel } from '../lib/useEquipmentLabel';
 export default function ExercisesLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
     const { t } = useTranslation();
     const equipmentLabel = useEquipmentLabel();
-    const { team, teamId, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
+    const { team, teamId, readOnly, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
     const addToTarget = (id: string) => {
         if (!targetTeam) return;
         LibraryService.importToTeam(targetTeam.id, { exercise: [id] })
@@ -276,7 +276,7 @@ export default function ExercisesLibrary({ personalOnly = false }: { personalOnl
                 </div>
                 <div className="flex items-center gap-3">
                     {!teamId && <Button variant="secondary" onClick={() => setShowPlaybookModal(true)} icon={<Share2 size={18} />}>{t('libraries.managePlaybook')}</Button>}
-                    <Button onClick={() => { resetForm(); setShowCreateModal(true) }} icon={<Plus size={18} />}>{t('libraries.addExercise')}</Button>
+                    {!readOnly && <Button onClick={() => { resetForm(); setShowCreateModal(true) }} icon={<Plus size={18} />}>{t('libraries.addExercise')}</Button>}
                 </div>
             </div>
 
@@ -351,7 +351,7 @@ export default function ExercisesLibrary({ personalOnly = false }: { personalOnl
                 </div>
             )}
 
-            <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} />
+            <LibraryScopeBar showPersonal={showPersonal} setShowPersonal={setShowPersonal} teamName={team?.name} readOnly={readOnly} />
 
             {/* Search */}
             <div className="flex-shrink-0">
@@ -404,6 +404,7 @@ export default function ExercisesLibrary({ personalOnly = false }: { personalOnl
 
             <ExerciseSlideOver
                 exercise={!showCreateModal ? selectedExercise : null}
+                readOnly={readOnly}
                 onClose={() => setSelectedExercise(null)}
                 onEdit={(ex) => { setSelectedExercise(null); openEditModal(ex); }}
                 onDelete={(id) => { setSelectedExercise(null); setConfirmDeleteId(id); }}

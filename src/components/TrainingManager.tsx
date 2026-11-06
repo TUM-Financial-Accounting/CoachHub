@@ -14,6 +14,7 @@ import autoTable from 'jspdf-autotable';
 import { Player, TrainingSession, Exercise } from '../types/models';
 import { TrainingService, PlayerService, ExerciseService, LibraryService } from '../services';
 import { useTeam } from '../contexts/TeamContext';
+import { useTeamAccess } from '../lib/useTeamAccess';
 import { useSeason } from '../contexts/SeasonContext';
 
 // UI Components
@@ -37,6 +38,7 @@ export default function TrainingManager() {
     const { t, i18n } = useTranslation();
     const equipmentLabel = useEquipmentLabel();
     const { activeTeam } = useTeam();
+    const { canEdit } = useTeamAccess();
     const { activeSeason } = useSeason();
     const [sessions, setSessions] = useState<TrainingSession[]>([]);
     const [exportingId, setExportingId] = useState<string | null>(null);
@@ -522,9 +524,9 @@ export default function TrainingManager() {
                         <p className="text-sm text-muted mt-0.5">{upcomingSessions.length} {t('training.upcomingSessions').toLowerCase()} · {pastSessions.length} {t('training.pastSessions').toLowerCase()}</p>
                     </div>
                 </div>
-                <Button onClick={openCreate} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">
+                {canEdit && <Button onClick={openCreate} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">
                     {t('training.newSession')}
-                </Button>
+                </Button>}
             </div>
 
             {/* Tabs */}
@@ -621,12 +623,14 @@ export default function TrainingManager() {
                                                         <Button variant="secondary" isLoading={exportingId === s.id} onClick={(e) => { e.stopPropagation(); generatePDF(s); }} className="p-2.5" title={`${t('libraries.download')} PDF`}>
                                                             <Download size={18} />
                                                         </Button>
+                                                        {canEdit && <>
                                                         <Button variant="secondary" onClick={(e) => { e.stopPropagation(); openEdit(s); }} className="p-2.5" title={t('common.edit')}>
                                                             <Edit2 size={18} />
                                                         </Button>
                                                         <Button variant="danger" onClick={(e) => { e.stopPropagation(); if (s.seriesId) setScopeDeleteSession(s); else setConfirmDeleteId(s.id); }} className="p-2.5" title={t('common.delete')}>
                                                                 <Trash2 size={18} />
                                                         </Button>
+                                                        </>}
                                                     </div>
                                                 </Card>
                                             )
@@ -670,12 +674,14 @@ export default function TrainingManager() {
                                                 <Button variant="secondary" isLoading={exportingId === s.id} onClick={(e) => { e.stopPropagation(); generatePDF(s); }} className="p-2.5" title={`${t('libraries.download')} PDF`}>
                                                     <Download size={18} />
                                                 </Button>
+                                                {canEdit && <>
                                                 <Button variant="secondary" onClick={(e) => { e.stopPropagation(); openEdit(s); }} className="p-2.5" title={t('common.edit')}>
                                                     <Edit2 size={18} />
                                                 </Button>
                                                 <Button variant="danger" onClick={(e) => { e.stopPropagation(); if (s.seriesId) setScopeDeleteSession(s); else setConfirmDeleteId(s.id); }} className="p-2.5" title={t('common.delete')}>
                                                     <Trash2 size={18} />
                                                 </Button>
+                                                </>}
                                             </div>
                                         </Card>
                                     )
@@ -879,8 +885,8 @@ export default function TrainingManager() {
                 allExercises={allExercises}
                 isPast={selectedSession ? selectedSession.date < today : false}
                 onClose={() => setSelectedSession(null)}
-                onEdit={openEdit}
-                onDelete={(id) => {
+                onEdit={canEdit ? openEdit : undefined}
+                onDelete={!canEdit ? undefined : (id) => {
                     setSelectedSession(null);
                     const target = sessions.find(s => s.id === id);
                     if (target?.seriesId) setScopeDeleteSession(target);

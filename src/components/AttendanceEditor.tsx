@@ -8,6 +8,7 @@ import { ABSENCE_REASONS } from '../lib/attendance';
 import { splitCsv } from '../lib/csv';
 import { Button } from './ui/Button';
 import { Select } from './ui/Select';
+import { useTeamAccess } from '../lib/useTeamAccess';
 
 type Row = Pick<TrainingAttendance, 'playerId' | 'status' | 'reason'>;
 
@@ -17,6 +18,7 @@ export default function AttendanceEditor({ session, allPlayers }: { session: Tra
   const [recorded, setRecorded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const { canEdit } = useTeamAccess();
 
   useEffect(() => {
     let cancelled = false;
@@ -71,7 +73,7 @@ export default function AttendanceEditor({ session, allPlayers }: { session: Tra
 
       {loading ? (
         <p className="text-xs text-muted">{t('attendance.loading')}</p>
-      ) : (
+      ) : !canEdit && !recorded ? null : (
         <>
           <div className="space-y-2">
             {rows.map(row => (
@@ -79,6 +81,7 @@ export default function AttendanceEditor({ session, allPlayers }: { session: Tra
                 <span className="flex-1 text-sm font-medium text-foreground truncate">{playerName(row.playerId)}</span>
                 <button
                   type="button"
+                  disabled={!canEdit}
                   onClick={() => update(row.playerId, { status: 'present', reason: null })}
                   aria-pressed={row.status === 'present'}
                   className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${row.status === 'present' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-border text-muted hover:text-foreground'}`}
@@ -87,13 +90,17 @@ export default function AttendanceEditor({ session, allPlayers }: { session: Tra
                 </button>
                 <button
                   type="button"
+                  disabled={!canEdit}
                   onClick={() => update(row.playerId, { status: 'absent', reason: row.reason ?? 'unexcused' })}
                   aria-pressed={row.status === 'absent'}
                   className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${row.status === 'absent' ? 'bg-rose-500 border-rose-500 text-white' : 'border-border text-muted hover:text-foreground'}`}
                 >
                   <X size={12} /> {t('attendance.absent')}
                 </button>
-                {row.status === 'absent' && (
+                {row.status === 'absent' && !canEdit && (
+                  <span className="text-[11px] text-muted">{t(`attendance.reasons.${row.reason ?? 'unexcused'}`)}</span>
+                )}
+                {row.status === 'absent' && canEdit && (
                   <div className="w-36">
                     <Select
                       value={row.reason ?? 'unexcused'}
@@ -106,7 +113,7 @@ export default function AttendanceEditor({ session, allPlayers }: { session: Tra
             ))}
           </div>
 
-          {notListed.length > 0 && (
+          {canEdit && notListed.length > 0 && (
             <Select
               value=""
               placeholder={t('attendance.addPlayer')}
@@ -115,7 +122,7 @@ export default function AttendanceEditor({ session, allPlayers }: { session: Tra
             />
           )}
 
-          <Button onClick={save} isLoading={saving} className="w-full">{t('attendance.save')}</Button>
+          {canEdit && <Button onClick={save} isLoading={saving} className="w-full">{t('attendance.save')}</Button>}
         </>
       )}
     </div>
