@@ -57,3 +57,15 @@ def test_deleting_a_match_removes_its_events_and_ratings(make_coach, db):
     assert a.delete(f"/matches/{match['id']}").status_code == 200
     c = counts(db)
     assert (c["Match"], c["MatchEvent"], c["MatchRating"]) == (0, 0, 0)
+
+
+def test_deleting_a_shared_season_removes_members_and_invites(make_coach, db):
+    a, b = make_coach("a@x"), make_coach("b@x")
+    invite = a.post(f"/teams/{a.team['id']}/invites", json={"email": "b@x"}).json()
+    assert b.post(f"/invites/{invite['id']}/accept").status_code == 200
+    a.post(f"/teams/{a.team['id']}/invites", json={"email": "c@x"})
+    assert a.delete(f"/seasons/{a.season['id']}").status_code == 200
+    db.expire_all()
+    assert db.query(models.TeamMember).count() == 0
+    assert db.query(models.TeamInvite).count() == 0
+    assert [t["id"] for t in b.get("/teams/accessible").json()] == [b.team["id"]]

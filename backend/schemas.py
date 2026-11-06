@@ -33,6 +33,9 @@ class Team(TeamCreate):
     id: str
     model_config = ConfigDict(from_attributes=True)
 
+class TeamInviteCreate(BaseModel):
+    email: str
+
 class PlayerCreate(BaseModel):
     # Optional client-supplied UUID. Lets the frontend pre-generate the id so
     # an optimistic insert can use the same id the server ends up persisting,

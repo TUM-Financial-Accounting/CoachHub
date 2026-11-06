@@ -25,3 +25,7 @@ ATTENDANCE_STATUSES = ("present", "absent")
 ABSENCE_REASONS = ("injury", "illness", "school", "excused", "unexcused")
 
 DEFAULT_MATCH_MINUTES = 90
+
+INVITE_PENDING = "pending"
+INVITE_STATUSES = (INVITE_PENDING, "accepted", "declined", "cancelled")
+INVITE_VALID_DAYS = 14

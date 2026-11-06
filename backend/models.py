@@ -1,7 +1,7 @@
 from sqlalchemy import Column, String, Integer, Float, Text, Boolean, Date, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from database import Base
-from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, FEEDBACK_STATUS_NEW, ROLE_COACH
+from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, FEEDBACK_STATUS_NEW, INVITE_PENDING, ROLE_COACH
 import uuid
 import datetime
 from sqlalchemy import DateTime
@@ -252,6 +252,26 @@ class TrainingAttendance(Base):
     player_id = Column(String, ForeignKey("players.id", ondelete="CASCADE"), primary_key=True)
     status = Column(String, nullable=False)  # one of ATTENDANCE_STATUSES
     reason = Column(String, nullable=True)  # one of ABSENCE_REASONS, absences only
+
+
+class TeamMember(Base):
+    # A coach who sees a team they do not own. The owner (Team.coach_id) is never a row here.
+    __tablename__ = "team_members"
+    team_id = Column(String, ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    joined_at = Column(DateTime, default=utcnow)
+
+
+class TeamInvite(Base):
+    __tablename__ = "team_invites"
+    id = Column(String, primary_key=True, default=generate_uuid)
+    team_id = Column(String, ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Stored lower-cased; matched against the invitee's login email, so it also works before they register
+    email = Column(String, nullable=False, index=True)
+    invited_by = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    status = Column(String, nullable=False, default=INVITE_PENDING)  # one of INVITE_STATUSES
+    created_at = Column(DateTime, default=utcnow)
+    expires_at = Column(DateTime, nullable=False)
 
 
 class MatchSubstitution(Base):

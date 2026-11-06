@@ -203,6 +203,8 @@ def wipe_demo_data(db, user):
     db.query(models.TeamPlayer).filter(models.TeamPlayer.team_id.in_(team_ids or [""])).delete(synchronize_session=False)
     for model in team_library.LIBRARY_MODELS.values():
         db.query(model).filter(model.team_id.in_(team_ids or [""])).delete(synchronize_session=False)
+    db.query(models.TeamMember).filter(models.TeamMember.team_id.in_(team_ids or [""])).delete(synchronize_session=False)
+    db.query(models.TeamInvite).filter(models.TeamInvite.team_id.in_(team_ids or [""])).delete(synchronize_session=False)
     db.query(models.Team).filter(models.Team.coach_id == user.id).delete(synchronize_session=False)
     db.query(models.Player).filter(models.Player.coach_id == user.id).delete(synchronize_session=False)
 

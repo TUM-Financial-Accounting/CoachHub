@@ -11,7 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 import models, schemas, database, security, email_service, google_calendar, recurrence, team_library
-from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, FEEDBACK_STATUS_RESOLVED, ROLE_COACH
+from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, FEEDBACK_STATUS_RESOLVED, INVITE_PENDING, INVITE_VALID_DAYS, ROLE_COACH
 import uuid, os, shutil, secrets, logging, sys
 
 # stdout, so Railway doesn't flag every line as an error.
@@ -166,6 +166,19 @@ def require_owned_team(db: Session, user: models.User, team_id: Optional[str]) -
         raise HTTPException(status_code=404, detail="Team not found")
     return team
 
+def readable_team_ids(db: Session, user: models.User) -> list[str]:
+    # Owned teams plus teams shared with this coach. Only for reads — writes stay owner-only.
+    member_rows = db.query(models.TeamMember.team_id).filter(models.TeamMember.user_id == user.id).all()
+    return owned_team_ids(db, user) + [row[0] for row in member_rows]
+
+def require_readable_team(db: Session, user: models.User, team_id: Optional[str]) -> models.Team:
+    team = None
+    if team_id and team_id in readable_team_ids(db, user):
+        team = db.query(models.Team).filter(models.Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    return team
+
 def parse_iso_date(value: str) -> date:
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
@@ -213,6 +226,8 @@ def delete_team_cascade(db: Session, team: models.Team):
     db.query(models.Event).filter(models.Event.team_id == team.id).delete()
     db.query(models.EventSeries).filter(models.EventSeries.team_id == team.id).delete()
     team_library.delete_team_library(db, team)
+    db.query(models.TeamMember).filter(models.TeamMember.team_id == team.id).delete()
+    db.query(models.TeamInvite).filter(models.TeamInvite.team_id == team.id).delete()
     db.delete(team)  # player_assignments are removed via the relationship cascade
 
 # --- PUBLIC AUTH ROUTES ---
@@ -724,9 +739,11 @@ def _gcal_resync(background: BackgroundTasks, user: models.User):
 # ==========================
 @app.get("/events", response_model=list[schemas.Event])
 def get_events(team_id: Optional[str] = None, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    query = db.query(models.Event).filter(models.Event.coach_id == current_user.id)
     if team_id:
-        query = query.filter(models.Event.team_id == team_id)
+        require_readable_team(db, current_user, team_id)
+        query = db.query(models.Event).filter(models.Event.team_id == team_id)
+    else:
+        query = db.query(models.Event).filter(models.Event.coach_id == current_user.id)
     if season_id:
         query = query.filter(models.Event.season_id == season_id)
     return query.all()
@@ -868,8 +885,10 @@ def create_event_series(item: schemas.EventSeriesCreate, background: BackgroundT
 #    CUSTOM FORMATIONS
 # ==========================
 @app.get("/custom_formations", response_model=list[schemas.CustomFormation])
-def get_custom_formations(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    return db.query(models.CustomFormation).filter(models.CustomFormation.coach_id == current_user.id).all()
+def get_custom_formations(team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    """With ?team_id= the formations of that team's owner, so a co-coach sees the shape a match was saved in."""
+    owner_id = require_readable_team(db, current_user, team_id).coach_id if team_id else current_user.id
+    return db.query(models.CustomFormation).filter(models.CustomFormation.coach_id == owner_id).all()
 
 @app.post("/custom_formations", response_model=schemas.CustomFormation)
 def create_custom_formation(item: schemas.CustomFormationCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
@@ -959,6 +978,8 @@ def clone_team(id: str, target_season_id: str, db: Session = Depends(database.ge
         )
         db.add(new_tp)
     team_library.clone_team_library(db, source_team, new_team)
+    for member in db.query(models.TeamMember).filter(models.TeamMember.team_id == id).all():
+        db.add(models.TeamMember(team_id=new_team.id, user_id=member.user_id))
 
     db.commit()
     return new_team
@@ -975,12 +996,181 @@ def delete_team(id: str, background: BackgroundTasks, db: Session = Depends(data
     return {"message": "Deleted"}
 
 # ==========================
+#     TEAM SHARING (members & invites)
+# ==========================
+def _user_label(user: Optional[models.User]) -> Optional[str]:
+    return (user.full_name or user.email) if user else None
+
+def _team_summary(db: Session, team: models.Team, user: models.User) -> dict:
+    season = db.get(models.Season, team.season_id) if team.season_id else None
+    owner = db.get(models.User, team.coach_id) if team.coach_id else None
+    return {
+        "id": team.id, "name": team.name, "formation": team.formation, "season_id": team.season_id,
+        "season_name": season.name if season else None,
+        "owner_name": _user_label(owner),
+        "is_owner": team.coach_id == user.id,
+    }
+
+def _open_invites(db: Session):
+    return db.query(models.TeamInvite).filter(
+        models.TeamInvite.status == INVITE_PENDING,
+        models.TeamInvite.expires_at > models.utcnow(),
+    )
+
+@app.get("/teams/accessible")
+def get_accessible_teams(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    """Every team the coach can open: their own across all seasons, then the ones shared with them."""
+    ids = readable_team_ids(db, current_user)
+    teams = db.query(models.Team).filter(models.Team.id.in_(ids)).all() if ids else []
+    return [_team_summary(db, t, current_user) for t in teams]
+
+@app.get("/teams/{team_id}/members")
+def get_team_members(team_id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    team = require_readable_team(db, current_user, team_id)
+    owner = db.get(models.User, team.coach_id)
+    rows = (
+        db.query(models.TeamMember, models.User)
+        .join(models.User, models.TeamMember.user_id == models.User.id)
+        .filter(models.TeamMember.team_id == team_id)
+        .order_by(models.TeamMember.joined_at)
+        .all()
+    )
+    members = [{"user_id": owner.id, "name": _user_label(owner), "email": owner.email, "role": "owner", "is_me": owner.id == current_user.id}] if owner else []
+    members += [{"user_id": u.id, "name": _user_label(u), "email": u.email, "role": "member", "is_me": u.id == current_user.id} for _, u in rows]
+    invites = []
+    # Pending invites are the owner's business; members only see who is in the team.
+    if team.coach_id == current_user.id:
+        invites = [
+            {"id": i.id, "email": i.email, "expires_at": i.expires_at.isoformat()}
+            for i in _open_invites(db).filter(models.TeamInvite.team_id == team_id).order_by(models.TeamInvite.created_at)
+        ]
+    return {"members": members, "invites": invites}
+
+@app.post("/teams/{team_id}/invites")
+def invite_to_team(team_id: str, item: schemas.TeamInviteCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    team = require_owned_team(db, current_user, team_id)
+    email = item.email.strip().lower()
+    if "@" not in email or len(email) > 254:
+        raise HTTPException(status_code=400, detail="Invalid email")
+    if email == (current_user.email or "").lower():
+        raise HTTPException(status_code=400, detail="You already own this team")
+    invitee = db.query(models.User).filter(func.lower(models.User.email) == email).first()
+    if invitee and db.get(models.TeamMember, (team.id, invitee.id)):
+        raise HTTPException(status_code=409, detail="Already a member")
+    if _open_invites(db).filter(models.TeamInvite.team_id == team.id, models.TeamInvite.email == email).first():
+        raise HTTPException(status_code=409, detail="Already invited")
+    now = models.utcnow()
+    invite = models.TeamInvite(
+        team_id=team.id, email=email, invited_by=current_user.id,
+        created_at=now, expires_at=now + timedelta(days=INVITE_VALID_DAYS),
+    )
+    db.add(invite)
+    db.commit()
+    return {"id": invite.id, "email": invite.email, "expires_at": invite.expires_at.isoformat()}
+
+@app.delete("/team_invites/{id}")
+def cancel_invite(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    invite = _open_invites(db).filter(
+        models.TeamInvite.id == id, models.TeamInvite.team_id.in_(owned_team_ids(db, current_user)),
+    ).first()
+    if not invite:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    invite.status = "cancelled"
+    db.commit()
+    return {"message": "Cancelled"}
+
+def _my_invite(db: Session, user: models.User, invite_id: Optional[str] = None):
+    query = _open_invites(db).filter(models.TeamInvite.email == (user.email or "").lower())
+    if invite_id is None:
+        return query.order_by(models.TeamInvite.created_at).all()
+    invite = query.filter(models.TeamInvite.id == invite_id).first()
+    if not invite:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    return invite
+
+@app.get("/invites")
+def get_my_invites(db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    result = []
+    for invite in _my_invite(db, current_user):
+        team = db.get(models.Team, invite.team_id)
+        if not team:
+            continue
+        summary = _team_summary(db, team, current_user)
+        result.append({
+            "id": invite.id, "team_id": team.id, "team_name": team.name,
+            "season_name": summary["season_name"], "invited_by": _user_label(db.get(models.User, invite.invited_by)),
+            "expires_at": invite.expires_at.isoformat(),
+        })
+    return result
+
+@app.post("/invites/{id}/accept")
+def accept_invite(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    invite = _my_invite(db, current_user, id)
+    team = db.get(models.Team, invite.team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    invite.status = "accepted"
+    if team.coach_id != current_user.id and not db.get(models.TeamMember, (team.id, current_user.id)):
+        db.add(models.TeamMember(team_id=team.id, user_id=current_user.id))
+    db.commit()
+    return _team_summary(db, team, current_user)
+
+@app.post("/invites/{id}/decline")
+def decline_invite(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    invite = _my_invite(db, current_user, id)
+    invite.status = "declined"
+    db.commit()
+    return {"message": "Declined"}
+
+@app.delete("/teams/{team_id}/members/{user_id}")
+def remove_team_member(team_id: str, user_id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    """The owner removes a member; a member can only remove themselves (leave)."""
+    team = require_readable_team(db, current_user, team_id)
+    if team.coach_id != current_user.id and user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Member not found")
+    member = db.get(models.TeamMember, (team_id, user_id))
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    db.delete(member)
+    db.commit()
+    return {"message": "Removed"}
+
+@app.get("/me/calendar")
+def get_my_calendar(start: str, end: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    """Trainings, matches and events of every team the coach can see, between two dates (inclusive)."""
+    start_date, end_date = parse_iso_date(start), parse_iso_date(end)
+    if end_date < start_date or (end_date - start_date).days > 400:
+        raise HTTPException(status_code=400, detail="Invalid date range")
+    ids = readable_team_ids(db, current_user)
+    items = []
+    if ids:
+        for s in db.query(models.TrainingSession).filter(
+            models.TrainingSession.team_id.in_(ids), models.TrainingSession.date >= start_date, models.TrainingSession.date <= end_date,
+        ):
+            items.append({"kind": "training", "id": s.id, "team_id": s.team_id, "date": s.date.isoformat(),
+                          "start_time": s.start_time, "end_time": s.end_time, "title": s.focus, "location": None})
+        for m in db.query(models.Match).filter(
+            models.Match.team_id.in_(ids), models.Match.date >= start_date, models.Match.date <= end_date,
+        ):
+            items.append({"kind": "match", "id": m.id, "team_id": m.team_id, "date": m.date.isoformat(),
+                          "start_time": m.time, "end_time": None, "title": m.opponent, "location": m.location})
+    # Team events of shared teams plus all of the coach's own events, team-less ones included.
+    event_filter = models.Event.coach_id == current_user.id
+    if ids:
+        event_filter = event_filter | models.Event.team_id.in_(ids)
+    for e in db.query(models.Event).filter(event_filter, models.Event.date >= start_date, models.Event.date <= end_date):
+        items.append({"kind": "event", "id": e.id, "team_id": e.team_id, "date": e.date.isoformat(),
+                      "start_time": e.start_time, "end_time": e.end_time, "title": e.title, "location": e.location})
+    items.sort(key=lambda i: (i["date"], i["start_time"] or ""))
+    return items
+
+# ==========================
 #     LIBRARY SCOPE (personal / team)
 # ==========================
 def _library_rows(db: Session, user: models.User, model, team_id: Optional[str]):
     """?team_id= lists that team's library; without it, the caller's personal one."""
     if team_id:
-        require_owned_team(db, user, team_id)
+        require_readable_team(db, user, team_id)
         return db.query(model).filter(model.team_id == team_id).all()
     return db.query(model).filter(model.coach_id == user.id, model.team_id.is_(None)).all()
 
@@ -1237,7 +1427,7 @@ def delete_tactic(id: str, db: Session = Depends(database.get_db), current_user:
 def get_sessions(team_id: Optional[str] = None, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     query = db.query(models.TrainingSession)
     if team_id:
-        require_owned_team(db, current_user, team_id)
+        require_readable_team(db, current_user, team_id)
         query = query.filter(models.TrainingSession.team_id == team_id)
     else:
         query = query.filter(models.TrainingSession.team_id.in_(owned_team_ids(db, current_user)))
@@ -1381,10 +1571,11 @@ def delete_session(
     return {"message": "Deleted"}
 
 
-def _owned_session(db: Session, user: models.User, session_id: str) -> models.TrainingSession:
+def _owned_session(db: Session, user: models.User, session_id: str, readable: bool = False) -> models.TrainingSession:
+    team_ids = readable_team_ids(db, user) if readable else owned_team_ids(db, user)
     session = db.query(models.TrainingSession).filter(
         models.TrainingSession.id == session_id,
-        models.TrainingSession.team_id.in_(owned_team_ids(db, user)),
+        models.TrainingSession.team_id.in_(team_ids),
     ).first()
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -1399,7 +1590,7 @@ def _require_owned_players(db: Session, user: models.User, player_ids: set) -> N
 
 @app.get("/training_sessions/{id}/attendance", response_model=list[schemas.TrainingAttendance])
 def get_attendance(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    _owned_session(db, current_user, id)
+    _owned_session(db, current_user, id, readable=True)
     return db.query(models.TrainingAttendance).filter(models.TrainingAttendance.session_id == id).all()
 
 @app.put("/training_sessions/{id}/attendance", response_model=list[schemas.TrainingAttendance])
@@ -1423,7 +1614,7 @@ def set_attendance(id: str, item: schemas.AttendanceUpdate, db: Session = Depend
 
 @app.get("/stats/attendance", response_model=list[schemas.TrainingAttendance])
 def get_season_attendance(team_id: str, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    require_owned_team(db, current_user, team_id)
+    require_readable_team(db, current_user, team_id)
     query = (
         db.query(models.TrainingAttendance)
         .join(models.TrainingSession, models.TrainingAttendance.session_id == models.TrainingSession.id)
@@ -1595,11 +1786,12 @@ PLAYER_FIELDS = tuple(f for f in schemas.PlayerCreate.model_fields if f not in (
 @app.get("/players")
 def get_players(team_id: Optional[str] = None, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     if team_id:
+        team = require_readable_team(db, current_user, team_id)
         # Join with TeamPlayer to get the team-specific performance
         query = db.query(models.Player, models.TeamPlayer.performance.label("team_perf")) \
                   .join(models.TeamPlayer, models.Player.id == models.TeamPlayer.player_id) \
                   .options(joinedload(models.Player.teams)) \
-                  .filter(models.Player.coach_id == current_user.id) \
+                  .filter(models.Player.coach_id == team.coach_id) \
                   .filter(models.TeamPlayer.team_id == team_id)
         
         if season_id:
@@ -1608,8 +1800,11 @@ def get_players(team_id: Optional[str] = None, season_id: Optional[str] = None, 
         results = query.all()
         
         # Copied rather than mutated: the tracked instance must not carry the team rating.
+        # A member only learns about this team, not the owner's other teams.
+        own = team.coach_id == current_user.id
         return [
-            {**{f: getattr(p, f) for f in PLAYER_FIELDS}, "performance": team_perf, "teams": p.teams}
+            {**{f: getattr(p, f) for f in PLAYER_FIELDS}, "performance": team_perf,
+             "teams": p.teams if own else [t for t in p.teams if t.id == team_id]}
             for p, team_perf in results
         ]
     
@@ -1793,7 +1988,7 @@ def create_match(item: schemas.MatchCreate, background: BackgroundTasks, db: Ses
 def get_all_matches(team_id: Optional[str] = None, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     query = db.query(models.Match)
     if team_id:
-        require_owned_team(db, current_user, team_id)
+        require_readable_team(db, current_user, team_id)
         query = query.filter(models.Match.team_id == team_id)
     else:
         query = query.filter(models.Match.team_id.in_(owned_team_ids(db, current_user)))
@@ -1806,7 +2001,7 @@ def get_latest_match(team_id: Optional[str] = None, season_id: Optional[str] = N
     today = date.today()
 
     if team_id:
-        require_owned_team(db, current_user, team_id)
+        require_readable_team(db, current_user, team_id)
         team_filter = [team_id]
     else:
         team_filter = owned_team_ids(db, current_user)
@@ -1873,7 +2068,7 @@ def update_match_stats(id: str, stats: schemas.MatchStatsUpdate, db: Session = D
 
 @app.get("/matches/{match_id}/events", response_model=list[schemas.MatchEvent])
 def get_match_events(match_id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(owned_team_ids(db, current_user))).first()
+    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(readable_team_ids(db, current_user))).first()
     if not db_match: raise HTTPException(status_code=404, detail="Match not found")
     return db.query(models.MatchEvent).filter(models.MatchEvent.match_id == match_id).all()
 
@@ -1911,7 +2106,7 @@ def delete_match_event(id: str, db: Session = Depends(database.get_db), current_
 
 @app.get("/matches/{match_id}/ratings", response_model=list[schemas.MatchRating])
 def get_match_ratings(match_id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(owned_team_ids(db, current_user))).first()
+    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(readable_team_ids(db, current_user))).first()
     if not db_match: raise HTTPException(status_code=404, detail="Match not found")
     return db.query(models.MatchRating).filter(models.MatchRating.match_id == match_id).all()
 
@@ -1964,15 +2159,16 @@ def set_match_lock(match_id: str, item: schemas.MatchLockUpdate, db: Session = D
     db.refresh(match)
     return match
 
-def _owned_match(db: Session, user: models.User, match_id: str) -> models.Match:
-    match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(owned_team_ids(db, user))).first()
+def _owned_match(db: Session, user: models.User, match_id: str, readable: bool = False) -> models.Match:
+    team_ids = readable_team_ids(db, user) if readable else owned_team_ids(db, user)
+    match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(team_ids)).first()
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
     return match
 
 @app.get("/matches/{match_id}/substitutions", response_model=list[schemas.MatchSubstitution])
 def get_substitutions(match_id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    _owned_match(db, current_user, match_id)
+    _owned_match(db, current_user, match_id, readable=True)
     return (
         db.query(models.MatchSubstitution)
         .filter(models.MatchSubstitution.match_id == match_id)
@@ -2011,7 +2207,7 @@ def delete_substitution(id: str, db: Session = Depends(database.get_db), current
 
 @app.get("/stats/substitutions", response_model=list[schemas.MatchSubstitution])
 def get_season_substitutions(team_id: str, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    require_owned_team(db, current_user, team_id)
+    require_readable_team(db, current_user, team_id)
     query = (
         db.query(models.MatchSubstitution)
         .join(models.Match, models.MatchSubstitution.match_id == models.Match.id)
@@ -2023,7 +2219,7 @@ def get_season_substitutions(team_id: str, season_id: Optional[str] = None, db: 
 
 @app.get("/stats/ratings", response_model=list[schemas.MatchRating])
 def get_season_ratings(team_id: str, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    require_owned_team(db, current_user, team_id)
+    require_readable_team(db, current_user, team_id)
     query = db.query(models.MatchRating).join(models.Match, models.MatchRating.match_id == models.Match.id).filter(models.Match.team_id == team_id)
     if season_id:
         query = query.filter(models.Match.season_id == season_id)
@@ -2031,7 +2227,7 @@ def get_season_ratings(team_id: str, season_id: Optional[str] = None, db: Sessio
 
 @app.get("/stats/top-performers")
 def get_top_performers(team_id: str, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    require_owned_team(db, current_user, team_id)
+    require_readable_team(db, current_user, team_id)
     query = db.query(models.MatchEvent).join(models.Match).filter(models.Match.team_id == team_id)
     if season_id:
         query = query.filter(models.Match.season_id == season_id)
@@ -2069,24 +2265,25 @@ def get_suggested_formation(team_id: Optional[str] = None, db: Session = Depends
 
     query = db.query(models.TrainingSession).filter(models.TrainingSession.date >= seven_days_ago)
     if team_id:
-        require_owned_team(db, current_user, team_id)
+        require_readable_team(db, current_user, team_id)
         query = query.filter(models.TrainingSession.team_id == team_id)
     else:
         query = query.filter(models.TrainingSession.team_id.in_(owned_team_ids(db, current_user)))
         
     sessions = query.order_by(models.TrainingSession.date.desc()).all()
-    
+    owner_id = db.get(models.Team, team_id).coach_id if team_id else current_user.id
+
     for session in sessions:
         if not session.selected_exercises:
             continue
             
         exercise_ids = [x.strip() for x in session.selected_exercises.split(',') if x.strip()]
 
-        # Scoped to the current coach — without the coach filter this could
-        # match another coach's identically-named tactic or exercise.
+        # Scoped to the team owner — otherwise this could match another
+        # coach's identically-named tactic or exercise.
         exercises = db.query(models.Exercise).filter(
             models.Exercise.id.in_(exercise_ids),
-            models.Exercise.coach_id == current_user.id,
+            models.Exercise.coach_id == owner_id,
         ).all()
 
         for exercise in exercises:
@@ -2095,7 +2292,7 @@ def get_suggested_formation(team_id: Optional[str] = None, db: Session = Depends
 
                 tactic = db.query(models.Tactic).filter(
                     models.Tactic.name.in_(tactic_names),
-                    models.Tactic.coach_id == current_user.id,
+                    models.Tactic.coach_id == exercise.coach_id,
                     models.Tactic.team_id == exercise.team_id,
                 ).first()
                 

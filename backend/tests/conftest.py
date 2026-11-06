@@ -63,6 +63,7 @@ def db():
 class Coach:
     def __init__(self, client: TestClient, email: str):
         self.client = client
+        self.email = email
         session = database.SessionLocal()
         user = models.User(email=email, password=security.get_password_hash("pw"), full_name=email)
         session.add(user)
