@@ -1273,6 +1273,21 @@ export const en = {
     decline: 'Decline',
     accepted: 'You can now view {{team}}',
     readOnlyBanner: 'View only — this team belongs to {{name}}',
+    editBanner: 'Team of {{name}} — you may edit: {{areas}}',
+    mayEdit: 'May edit',
+    areas: {
+      kader: 'Squad',
+      training: 'Training',
+      matches: 'Matches',
+      events: 'Events',
+      library: 'Team library',
+    },
+  },
+  lastEdit: {
+    by: 'Last changed by {{name}}',
+    byAt: 'Last changed by {{name}} · {{when}}',
+    you: 'you',
+    formerMember: 'a former member',
   },
   myCalendar: {
     title: 'My calendar',

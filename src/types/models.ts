@@ -6,6 +6,14 @@ export interface Season {
   name: string;
 }
 
+// Who last changed a row, shown on shared teams. Set by the server only.
+export interface LastEdit {
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export type TeamArea = 'kader' | 'training' | 'matches' | 'events' | 'library';
+
 export interface Team {
   id: string;
   name: string;
@@ -15,6 +23,8 @@ export interface Team {
   isOwner: boolean;
   ownerName?: string;
   seasonName?: string;
+  // Areas the coach may edit: all on an own team, the opened ones on a shared team.
+  permissions: TeamArea[];
 }
 
 export interface TeamMember {
@@ -23,6 +33,7 @@ export interface TeamMember {
   email: string;
   role: 'owner' | 'member';
   isMe: boolean;
+  permissions: TeamArea[];
 }
 
 export interface TeamInvite {
@@ -56,7 +67,7 @@ export interface CalendarItem {
   location: string;
 }
 
-export interface Player {
+export interface Player extends LastEdit {
   id: string;
   firstName: string;
   lastName: string;
@@ -85,7 +96,7 @@ export interface Player {
   teams?: Team[];
 }
 
-export interface TrainingSession {
+export interface TrainingSession extends LastEdit {
   id: string;
   date: string;
   startTime: string;
@@ -109,7 +120,7 @@ export interface Match {
   formation: string;
 }
 
-export interface MatchDetails {
+export interface MatchDetails extends LastEdit {
   id: string;
   opponent: string;
   date: string;
@@ -158,7 +169,7 @@ export interface MatchRating {
   rating: number;
 }
 
-export interface Exercise {
+export interface Exercise extends LastEdit {
   id: string;
   name: string;
   // Training focus / drill type (technique, tactical, athletic, game form…).
@@ -182,13 +193,13 @@ export interface Exercise {
   isCustom: boolean;
 }
 
-export interface Basic {
+export interface Basic extends LastEdit {
   id: string; name: string; description: string; diagramUrl?: string; isCustom: boolean;
   teamId?: string | null;
   copiedFromId?: string | null;
 }
 
-export interface Principle {
+export interface Principle extends LastEdit {
   id: string; 
   name: string; 
   gamePhase: string; 
@@ -201,7 +212,7 @@ export interface Principle {
   isCustom: boolean;
 }
 
-export interface Tactic {
+export interface Tactic extends LastEdit {
   id: string; 
   name: string; 
   formation: string; 
@@ -212,7 +223,7 @@ export interface Tactic {
   isCustom: boolean;
 }
 
-export interface CalendarEvent {
+export interface CalendarEvent extends LastEdit {
   id: string;
   title: string;
   description?: string;

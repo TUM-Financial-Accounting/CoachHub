@@ -1,4 +1,4 @@
-import type { Exercise, Player } from '../types/models';
+import type { Exercise, Player, TeamArea } from '../types/models';
 
 // These are the choices the UI offers. Stored values stay plain strings: older
 // rows may hold something else, and the mappers fill in defaults.
@@ -145,3 +145,6 @@ export const emptyExercise = (): Exercise => ({
   variations: '', coachingPoints: '', goalkeepers: 0, equipment: [], linkedBasics: [],
   linkedPrinciples: [], linkedTactics: [], isCustom: true, mediaUrl: '', drawing: '',
 });
+
+// Parts of a shared team a head coach can open for editing (backend constants.TEAM_AREAS).
+export const TEAM_AREAS: TeamArea[] = ['kader', 'training', 'matches', 'events', 'library'];

@@ -9,6 +9,7 @@ import { PlayerSlideOverProps } from '../types/ui';
 import { TrainingService } from '../services';
 import { intensityMeta, perfStyle as perfStyleFor, statusStyle } from '../lib/domain';
 import { splitCsv } from '../lib/csv';
+import { LastEdited } from './LastEdited';
 
 export default function PlayerSlideOver({ player, computedAttendance, onClose, onEdit, onDelete }: PlayerSlideOverProps) {
     const { t, i18n } = useTranslation();
@@ -113,6 +114,7 @@ export default function PlayerSlideOver({ player, computedAttendance, onClose, o
                                         <span className="text-xs text-muted">{t(`positions.${player.position}`)}</span>
                                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusStyle(player.status)}`}>{t(`status.${player.status}`)}</span>
                                     </div>
+                                    <LastEdited updatedBy={player.updatedBy} updatedAt={player.updatedAt} className="mt-1.5" />
                                 </div>
                             </div>
                         </div>

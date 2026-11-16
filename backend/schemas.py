@@ -36,6 +36,9 @@ class Team(TeamCreate):
 class TeamInviteCreate(BaseModel):
     email: str
 
+class MemberPermissionsUpdate(BaseModel):
+    permissions: List[str] = []
+
 class PlayerCreate(BaseModel):
     # Optional client-supplied UUID. Lets the frontend pre-generate the id so
     # an optimistic insert can use the same id the server ends up persisting,
@@ -138,6 +141,8 @@ class Exercise(ExerciseCreate):
     id: str
     team_id: Optional[str] = None
     copied_from_id: Optional[str] = None
+    updated_by: Optional[str] = None
+    updated_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
 
 # ==========================
@@ -253,6 +258,8 @@ class Match(MatchCreate):
     id: str
     date : date
     locked: bool = False
+    updated_by: Optional[str] = None
+    updated_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
 
 # ==========================
@@ -371,6 +378,8 @@ class Event(EventCreate):
     id: str
     date: date
     series_id: Optional[str] = None
+    updated_by: Optional[str] = None
+    updated_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
 
 # ==========================

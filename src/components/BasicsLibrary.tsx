@@ -17,6 +17,7 @@ import { usePersonalExtras } from '../lib/usePersonalExtras';
 
 import {Basic} from "../types/models"
 import { LibraryService } from '../services';
+import { LastEdited } from './LastEdited';
 
 // personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
 export default function BasicsLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
@@ -248,8 +249,11 @@ export default function BasicsLibrary({ personalOnly = false }: { personalOnly?:
               {/* Detail Header */}
               <div className="p-6 border-b border-sky-500/20 bg-sky-500/5">
                 <div className="flex items-start justify-between gap-4">
-                  <h2 className="text-2xl font-bold text-foreground tracking-tight">{selected.name}</h2>
-                  {selected.isCustom && !readOnly && (
+                  <div className="min-w-0">
+                    <h2 className="text-2xl font-bold text-foreground tracking-tight">{selected.name}</h2>
+                    {selected.teamId && <LastEdited updatedBy={selected.updatedBy} updatedAt={selected.updatedAt} className="mt-1" />}
+                  </div>
+                  {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
                       {personal.isPersonal(selected.id) && (
                         <button
@@ -269,14 +273,14 @@ export default function BasicsLibrary({ personalOnly = false }: { personalOnly?:
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
                         ><Copy size={12} /> {t('libraries.copyToPersonal')}</button>
                       )}
-                      <button
+                      {!readOnly && <><button
                         onClick={() => openEdit(selected)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
                       ><Edit2 size={12} /> {t('common.edit')}</button>
                       <button
                         onClick={() => setConfirmDeleteId(selected.id)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-rose-500/10 text-muted hover:text-rose-500 text-xs font-bold border border-border transition-colors"
-                      ><Trash2 size={12} /> {t('common.delete')}</button>
+                      ><Trash2 size={12} /> {t('common.delete')}</button></>}
                     </div>
                   )}
                 </div>

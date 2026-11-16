@@ -32,7 +32,7 @@ interface DashboardProps {
 export default function Dashboard({ onNavigate }: DashboardProps) {
   const { t, i18n } = useTranslation();
   const { activeTeam } = useTeam();
-  const { canEdit } = useTeamAccess();
+  const { can, isOwner } = useTeamAccess();
   const { activeSeason } = useSeason();
   const { settings } = useSettings();
   const [players, setPlayers] = useState<Player[]>([]);
@@ -232,7 +232,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         </div>
         
         <div className="flex flex-wrap items-center gap-3">
-          {activeTeam && canEdit && (
+          {activeTeam && isOwner && (
             <Button
               variant="danger"
               onClick={() => setShowDeleteTeam(true)}
@@ -252,7 +252,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             {t('team.addTeam')}
           </Button>
 
-          {canEdit && <Button
+          {can('kader') && <Button
             onClick={() => onNavigate('team')}
             icon={<Plus size={16} />}
             className="shadow-lg shadow-blue-500/20"

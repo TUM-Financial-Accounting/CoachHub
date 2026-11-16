@@ -514,7 +514,8 @@ describe('google calendar mappers', () => {
 describe('team and season mappers', () => {
   it('round-trips a team through seasonId', () => {
     const team = mapTeamFromApi({ id: 't1', name: 'U15', formation: '4-3-3', season_id: 's1' });
-    expect(team).toEqual({ id: 't1', name: 'U15', formation: '4-3-3', seasonId: 's1', isOwner: true });
+    expect(team).toEqual({ id: 't1', name: 'U15', formation: '4-3-3', seasonId: 's1', isOwner: true,
+      permissions: ['kader', 'training', 'matches', 'events', 'library'] });
     expect(mapTeamToApi(team)).toEqual({ name: 'U15', formation: '4-3-3', season_id: 's1' });
   });
 
@@ -531,14 +532,28 @@ describe('team and season mappers', () => {
 
   it('maps members, pending invites and received invites', () => {
     expect(mapTeamMembersFromApi({
-      members: [{ user_id: 'u1', name: 'Anna', email: 'a@x', role: 'owner' }, { user_id: 'u2', email: 'b@x', role: 'member', is_me: true }],
+      members: [{ user_id: 'u1', name: 'Anna', email: 'a@x', role: 'owner', permissions: ['kader'] }, { user_id: 'u2', email: 'b@x', role: 'member', is_me: true }],
       invites: [{ id: 'i1', email: 'c@x', expires_at: '2026-11-18T10:00:00' }],
     })).toEqual({
-      members: [{ userId: 'u1', name: 'Anna', email: 'a@x', role: 'owner', isMe: false }, { userId: 'u2', name: 'b@x', email: 'b@x', role: 'member', isMe: true }],
+      members: [{ userId: 'u1', name: 'Anna', email: 'a@x', role: 'owner', isMe: false, permissions: ['kader'] }, { userId: 'u2', name: 'b@x', email: 'b@x', role: 'member', isMe: true, permissions: [] }],
       invites: [{ id: 'i1', email: 'c@x', expiresAt: '2026-11-18T10:00:00' }],
     });
     expect(mapReceivedInviteFromApi({ id: 'i1', team_id: 't1', team_name: 'U15', invited_by: 'Anna' }))
       .toEqual({ id: 'i1', teamId: 't1', teamName: 'U15', seasonName: '', invitedBy: 'Anna', expiresAt: '' });
+  });
+
+  it('keeps only known areas of a shared team, in a fixed order', () => {
+    const shared = mapTeamFromApi({ id: 't1', name: 'U15', is_owner: false, permissions: ['matches', 'admin', 'kader'] });
+    expect(shared.permissions).toEqual(['kader', 'matches']);
+    expect(mapTeamFromApi({ id: 't1', name: 'U15', is_owner: false }).permissions).toEqual([]);
+  });
+
+  it('carries the last writer of a row and leaves it out when unknown', () => {
+    expect(mapMatchDetailsFromApi({ id: 'm1', updated_by: 'u2', updated_at: '2026-11-06T10:00:00' }))
+      .toMatchObject({ updatedBy: 'u2', updatedAt: '2026-11-06T10:00:00' });
+    const player = mapPlayerFromApi({ id: 'p1' });
+    expect(player.updatedBy).toBeUndefined();
+    expect(mapPlayerToApi(player)).not.toHaveProperty('updated_by');
   });
 
   it('maps a calendar item and falls back to training for an unknown kind', () => {

@@ -16,7 +16,7 @@ def test_team_view_returns_every_player_field_with_the_team_rating(make_coach):
     rows = a.get("/players", params={"team_id": a.team["id"], "season_id": a.season["id"]}).json()
     assert len(rows) == 1
     row = rows[0]
-    expected = set(schemas.PlayerCreate.model_fields) - {"team_id", "season_id"} | {"performance", "teams"}
+    expected = set(schemas.PlayerCreate.model_fields) - {"team_id", "season_id"} | {"performance", "teams", "updated_by", "updated_at"}
     assert set(row) == expected
     assert (row["clothing_size"], row["strong_foot"], row["height"], row["performance"]) == ("M", "Left", 170, 8)
     assert [t["id"] for t in row["teams"]] == [a.team["id"]]

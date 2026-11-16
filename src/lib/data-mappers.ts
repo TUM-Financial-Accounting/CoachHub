@@ -1,6 +1,6 @@
 // src/lib/data-mappers.ts
-import { Player, TrainingSession, Basic, Principle, Tactic, Exercise, Match, MatchDetails, MatchRating, SelectorItem, CalendarEvent, Feedback, AdminFeedbackItem, AdminUser, AdminStats, GoogleStatus, GoogleSyncResult, Season, Team, TeamMembers, ReceivedInvite, CalendarItem, Vision, TopPerformer, SuggestedFormation, MatchSubstitution, TrainingAttendance } from '../types/models';
-import { DEFAULT_INTENSITY } from './domain';
+import { Player, TrainingSession, Basic, Principle, Tactic, Exercise, Match, MatchDetails, MatchRating, SelectorItem, CalendarEvent, Feedback, AdminFeedbackItem, AdminUser, AdminStats, GoogleStatus, GoogleSyncResult, Season, Team, TeamArea, LastEdit, TeamMembers, ReceivedInvite, CalendarItem, Vision, TopPerformer, SuggestedFormation, MatchSubstitution, TrainingAttendance } from '../types/models';
+import { DEFAULT_INTENSITY, TEAM_AREAS } from './domain';
 import { joinCsv, splitCsv } from './csv';
 import { DEFAULT_FORMATION } from './formations';
 import { DEFAULT_MATCH_MINUTES } from './minutes';
@@ -11,8 +11,16 @@ import { DEFAULT_MATCH_MINUTES } from './minutes';
  * @param p - The raw player object from the API (any type).
  * @returns A clean, camelCase Player object.
  */
+const mapAreas = (value: any): TeamArea[] => Array.isArray(value) ? TEAM_AREAS.filter(a => value.includes(a)) : [];
+
+const mapLastEdit = (r: any): LastEdit => ({
+  updatedBy: r.updated_by || undefined,
+  updatedAt: r.updated_at || undefined,
+});
+
 export const mapPlayerFromApi = (p: any): Player => ({
   id: p.id,
+  ...mapLastEdit(p),
   firstName: p.first_name || '',
   lastName: p.last_name || '',
   dateOfBirth: p.date_of_birth || '',
@@ -46,6 +54,7 @@ export const mapPlayerFromApi = (p: any): Player => ({
  */
 export const mapSessionFromApi = (s: any): TrainingSession => ({
   id: s.id,
+  ...mapLastEdit(s),
   date: s.date || '',
   startTime: s.start_time || '',
   endTime: s.end_time || '',
@@ -64,6 +73,7 @@ export const mapSessionFromApi = (s: any): TrainingSession => ({
  */
 export const mapBasicFromApi = (b: any): Basic => ({
   id: b.id,
+  ...mapLastEdit(b),
   teamId: b.team_id ?? null,
   copiedFromId: b.copied_from_id ?? null,
   name: b.name || '',
@@ -79,6 +89,7 @@ export const mapBasicFromApi = (b: any): Basic => ({
  */
 export const mapPrincipleFromApi = (p: any): Principle => ({
   id: p.id,
+  ...mapLastEdit(p),
   teamId: p.team_id ?? null,
   copiedFromId: p.copied_from_id ?? null,
   name: p.name || '',
@@ -97,6 +108,7 @@ export const mapPrincipleFromApi = (p: any): Principle => ({
  */
 export const mapTacticFromApi = (t: any): Tactic => ({
   id: t.id,
+  ...mapLastEdit(t),
   teamId: t.team_id ?? null,
   copiedFromId: t.copied_from_id ?? null,
   name: t.name || '',
@@ -113,6 +125,7 @@ export const mapTacticFromApi = (t: any): Tactic => ({
  */
 export const mapExerciseFromApi = (e: any): Exercise => ({
   id: e.id,
+  ...mapLastEdit(e),
   teamId: e.team_id ?? null,
   copiedFromId: e.copied_from_id ?? null,
   name: e.name || '',
@@ -153,6 +166,7 @@ export const mapMatchFromApi = (m: any): Match => ({
  */
 export const mapMatchDetailsFromApi = (m: any): MatchDetails => ({
   id: m.id,
+  ...mapLastEdit(m),
   opponent: m.opponent || '',
   date: m.date || '',
   time: m.time || '',
@@ -325,6 +339,7 @@ export const mapAttendanceToApi = (a: Pick<TrainingAttendance, 'playerId' | 'sta
  */
 export const mapEventFromApi = (e: any): CalendarEvent => ({
   id: e.id,
+  ...mapLastEdit(e),
   title: e.title || '',
   description: e.description || '',
   location: e.location || '',
@@ -406,11 +421,13 @@ export const mapTeamFromApi = (t: any): Team => ({
   isOwner: t.is_owner !== false,
   ownerName: t.owner_name || undefined,
   seasonName: t.season_name || undefined,
+  // A team from /teams has no permissions field and is always the caller's own.
+  permissions: t.is_owner === false ? mapAreas(t.permissions) : [...TEAM_AREAS],
 });
 
 export const mapTeamMembersFromApi = (m: any): TeamMembers => ({
   members: (m.members || []).map((u: any) => ({
-    userId: u.user_id, name: u.name || u.email || '', email: u.email || '', role: u.role === 'owner' ? 'owner' : 'member', isMe: !!u.is_me,
+    userId: u.user_id, name: u.name || u.email || '', email: u.email || '', role: u.role === 'owner' ? 'owner' : 'member', isMe: !!u.is_me, permissions: mapAreas(u.permissions),
   })),
   invites: (m.invites || []).map((i: any) => ({ id: i.id, email: i.email || '', expiresAt: i.expires_at || '' })),
 });

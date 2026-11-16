@@ -1,5 +1,5 @@
 // src/services/sharing-service.ts
-import { CalendarItem, ReceivedInvite, Team, TeamMembers } from '../types/models';
+import { CalendarItem, ReceivedInvite, Team, TeamArea, TeamMembers } from '../types/models';
 import { mapCalendarItemFromApi, mapReceivedInviteFromApi, mapTeamFromApi, mapTeamMembersFromApi } from '../lib/data-mappers';
 import { apiClient } from './api-client';
 
@@ -16,6 +16,9 @@ export const SharingService = {
   },
   async cancelInvite(inviteId: string): Promise<void> {
     await apiClient.delete(`/team_invites/${inviteId}`);
+  },
+  async setPermissions(teamId: string, userId: string, permissions: TeamArea[]): Promise<void> {
+    await apiClient.put(`/teams/${teamId}/members/${userId}`, { permissions });
   },
   async removeMember(teamId: string, userId: string): Promise<void> {
     await apiClient.delete(`/teams/${teamId}/members/${userId}`);

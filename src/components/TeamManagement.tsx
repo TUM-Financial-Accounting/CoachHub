@@ -52,10 +52,11 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
     const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
     const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
     const [showMembers, setShowMembers] = useState(false);
-    const { canEdit } = useTeamAccess();
+    const { can, isOwner } = useTeamAccess();
+    const canEdit = can('kader');
 
     // The pool and trial players are the viewer's own, not the shared team's.
-    useEffect(() => { if (!canEdit) setViewMode('squad'); }, [canEdit]);
+    useEffect(() => { if (!isOwner) setViewMode('squad'); }, [isOwner]);
 
     const handleSort = (key: SortKey) => {
         if (sortKey === key) {
@@ -394,14 +395,12 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                 </div>
                 <div className="flex items-center gap-3">
                     {activeTeam && <Button variant="secondary" onClick={() => setShowMembers(true)} icon={<UserCog size={18} />}>{t('sharing.membersBtn')}</Button>}
-                    {canEdit && <>
-                    <Button onClick={() => onNavigate('session-planner')} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">{t('nav.training')}</Button>
-                    <Button variant="secondary" onClick={openCreate} icon={<Plus size={18} />} disabled={!activeTeam && viewMode !== 'trial'}>{t('team.playerCol')}</Button>
-                    </>}
+                    {can('training') && <Button onClick={() => onNavigate('session-planner')} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">{t('nav.training')}</Button>}
+                    {canEdit && <Button variant="secondary" onClick={openCreate} icon={<Plus size={18} />} disabled={!activeTeam && viewMode !== 'trial'}>{t('team.playerCol')}</Button>}
                 </div>
             </div>
 
-            {canEdit && <div className="flex items-center p-1 bg-surface-hover border border-border rounded-2xl w-fit flex-shrink-0">
+            {isOwner && <div className="flex items-center p-1 bg-surface-hover border border-border rounded-2xl w-fit flex-shrink-0">
                 <button 
                     onClick={() => setViewMode('squad')}
                     className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${viewMode === 'squad' ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/20' : 'text-muted hover:text-foreground'}`}
@@ -623,7 +622,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                 icon={<User size={20} />}
                 footer={
                     <div className="flex gap-3 w-full">
-                        {editingId && (
+                        {editingId && isOwner && (
                             <Button variant="danger" onClick={() => { setShowPlayerModal(false); setConfirmDeleteId(editingId); }} className="flex-1">{t('team.deleteProfile')}</Button>
                         )}
                         <Button variant="ghost" onClick={() => setShowPlayerModal(false)} className="flex-1">{t('common.cancel')}</Button>
@@ -660,7 +659,8 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                             </div>
                         </div>
 
-                        <div>
+                        {/* Trial players live in the head coach's pool, outside any team. */}
+                        {isOwner && <div>
                             <h4 className="text-[11px] uppercase tracking-widest font-bold text-amber-500 mb-6 flex items-center gap-3">
                                 <span className="w-6 h-[2px] bg-amber-500/50 rounded-full"></span>{t('team.trialDetails')}<span className="flex-1 h-[1px] bg-gradient-to-r from-amber-500/20 to-transparent"></span>
                             </h4>
@@ -702,7 +702,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                     </div>
                                 </div>
                             )}
-                        </div>
+                        </div>}
 
                         <div>
                             <h4 className="text-[11px] uppercase tracking-widest font-bold text-emerald-500 mb-6 flex items-center gap-3">
@@ -830,7 +830,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                 footer={
                     <div className="flex gap-3 w-full">
                         <Button variant="ghost" onClick={handleCreateNewAnyway} className="flex-1">{t('team.duplicateNewBtn')}</Button>
-                        <Button onClick={handleReusePlayer} className="flex-1 bg-indigo-500 shadow-lg shadow-indigo-500/20">{t('team.duplicateReuseBtn')}</Button>
+                        {isOwner && <Button onClick={handleReusePlayer} className="flex-1 bg-indigo-500 shadow-lg shadow-indigo-500/20">{t('team.duplicateReuseBtn')}</Button>}
                     </div>
                 }
             >

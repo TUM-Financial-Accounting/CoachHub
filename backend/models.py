@@ -47,6 +47,9 @@ class Team(Base):
 
 class Player(Base):
     __tablename__ = "players"
+    # Last writer, shown as "zuletzt geändert von" on shared teams; no FK so a deleted account leaves it dangling harmlessly.
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
     
@@ -93,6 +96,8 @@ class Player(Base):
 # --- 2. LIBRARIES ---
 class Basic(Base):
     __tablename__ = "basics"
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
     # NULL = the coach's personal library; set = that team's own copy (see team_library.py)
@@ -106,6 +111,8 @@ class Basic(Base):
 
 class Principle(Base):
     __tablename__ = "principles"
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
     team_id = Column(String, ForeignKey("teams.id"), nullable=True, index=True)
@@ -121,6 +128,8 @@ class Principle(Base):
 
 class Tactic(Base):
     __tablename__ = "tactics"
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
     team_id = Column(String, ForeignKey("teams.id"), nullable=True, index=True)
@@ -137,6 +146,8 @@ class Tactic(Base):
 # --- 3. EXERCISES ---
 class Exercise(Base):
     __tablename__ = "exercises"
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
     team_id = Column(String, ForeignKey("teams.id"), nullable=True, index=True)
@@ -165,6 +176,8 @@ class Exercise(Base):
 
 class TrainingSession(Base):
     __tablename__ = "training_sessions"
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     team_id = Column(String, ForeignKey("teams.id"), nullable=True)
     season_id = Column(String, ForeignKey("seasons.id"), nullable=True)
@@ -210,6 +223,8 @@ class TrainingSeries(Base):
 
 class Match(Base):
     __tablename__ = "matches"
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     team_id = Column(String, ForeignKey("teams.id"), nullable=True)
     season_id = Column(String, ForeignKey("seasons.id"), nullable=True)
@@ -260,6 +275,8 @@ class TeamMember(Base):
     team_id = Column(String, ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     joined_at = Column(DateTime, default=utcnow)
+    # Comma-separated TEAM_AREAS this member may edit; empty = view only.
+    permissions = Column(String, nullable=False, default="", server_default="")
 
 
 class TeamInvite(Base):
@@ -337,6 +354,8 @@ class User(Base):
 # alongside training sessions and matches, which keep their own richer models.
 class Event(Base):
     __tablename__ = "events"
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     id = Column(String, primary_key=True, default=generate_uuid)
     coach_id = Column(String, ForeignKey("users.id"), nullable=True)
     team_id = Column(String, ForeignKey("teams.id"), nullable=True)

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Check, Eye, Mail, X } from 'lucide-react';
+import { Check, Eye, Mail, Pencil, X } from 'lucide-react';
 import { SharingService } from '../services';
 import { ReceivedInvite } from '../types/models';
 import { useTeam } from '../contexts/TeamContext';
 import { useTeamAccess } from '../lib/useTeamAccess';
+import { TEAM_AREAS } from '../lib/domain';
 import { Button } from './ui/Button';
 
 // Team invites waiting for this coach, shown above every page until answered.
@@ -60,15 +61,17 @@ export function PendingInvites() {
   );
 }
 
-// Tells a Co-Trainer that the open team belongs to someone else and cannot be changed here.
+// Tells a Co-Trainer whose team is open and which parts of it they may change.
 export function ReadOnlyBanner() {
   const { t } = useTranslation();
-  const { isShared, ownerName } = useTeamAccess();
+  const { isShared, ownerName, permissions } = useTeamAccess();
   if (!isShared) return null;
   return (
-    <div className="flex-shrink-0 flex items-center justify-center gap-2 px-4 py-2 border-b border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold">
-      <Eye size={14} />
-      {t('sharing.readOnlyBanner', { name: ownerName })}
+    <div className="flex-shrink-0 flex items-center justify-center gap-2 px-4 py-2 border-b border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold text-center">
+      {permissions.length > 0 ? <Pencil size={14} className="shrink-0" /> : <Eye size={14} className="shrink-0" />}
+      {permissions.length > 0
+        ? t('sharing.editBanner', { name: ownerName, areas: TEAM_AREAS.filter(a => permissions.includes(a)).map(a => t(`sharing.areas.${a}`)).join(', ') })
+        : t('sharing.readOnlyBanner', { name: ownerName })}
     </div>
   );
 }

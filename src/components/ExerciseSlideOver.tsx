@@ -8,6 +8,7 @@ import { getCategoryStyles } from '../lib/exerciseCategories';
 import { parseDrawing } from '../lib/drillDrawing';
 import { DrillCanvas } from './drill/DrillCanvas';
 import { intensityMeta } from '../lib/domain';
+import { LastEdited } from './LastEdited';
 
 // Only http(s)/data/blob pass through untouched; anything else (including a
 // javascript: URL smuggled in via playbook import) is treated as a relative
@@ -84,6 +85,7 @@ export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete,
                                 </div>
                                 <div className="pb-1 min-w-0">
                                     <h2 className="text-xl font-bold text-foreground truncate">{exercise.name}</h2>
+                                    {exercise.teamId && <LastEdited updatedBy={exercise.updatedBy} updatedAt={exercise.updatedAt} className="mt-0.5" />}
                                     <div className="flex items-center gap-2 mt-1 flex-wrap">
                                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${intensity?.badge}`}>
                                             {t(intensityMeta(exercise.intensity).labelKey)}
@@ -187,14 +189,14 @@ export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete,
                         </div>
 
                         {/* Footer */}
-                        {exercise.isCustom && !readOnly && (
+                        {exercise.isCustom && (!readOnly || onCopyToPersonal) && (
                             <div className="flex-shrink-0 px-6 py-4 border-t border-border bg-surface-hover/50 flex gap-3">
-                                <button
+                                {!readOnly && <button
                                     onClick={() => onEdit(exercise)}
                                     className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold transition-colors shadow-lg shadow-amber-500/20"
                                 >
                                     <Edit2 size={15} /> {t('libraries.editExercise')}
-                                </button>
+                                </button>}
                                 {onAddToTeam && (
                                     <button
                                         onClick={() => onAddToTeam(exercise.id)}
@@ -210,17 +212,17 @@ export default function ExerciseSlideOver({ exercise, onClose, onEdit, onDelete,
                                         onClick={() => onCopyToPersonal(exercise.id)}
                                         title={t('libraries.copyToPersonal')}
                                         aria-label={t('libraries.copyToPersonal')}
-                                        className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-raised hover:bg-surface text-muted hover:text-foreground border border-border text-sm font-semibold transition-all"
+                                        className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-raised hover:bg-surface text-muted hover:text-foreground border border-border text-sm font-semibold transition-all ${readOnly ? 'flex-1' : ''}`}
                                     >
-                                        <Copy size={15} />
+                                        <Copy size={15} />{readOnly && t('libraries.copyToPersonal')}
                                     </button>
                                 )}
-                                <button
+                                {!readOnly && <button
                                     onClick={() => onDelete(exercise.id)}
                                     className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-raised hover:bg-rose-500/10 text-muted hover:text-rose-400 border border-border hover:border-rose-500/20 text-sm font-semibold transition-all"
                                 >
                                     <Trash2 size={15} />
-                                </button>
+                                </button>}
                             </div>
                         )}
                     </motion.aside>

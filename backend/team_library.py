@@ -21,7 +21,7 @@ LIBRARY_MODELS = {
     "tactic": models.Tactic,
 }
 _LINKS = (("linked_basics", models.Basic), ("linked_principles", models.Principle), ("linked_tactics", models.Tactic))
-_OWN_FIELDS = {"id", "coach_id", "team_id", "copied_from_id"}
+_OWN_FIELDS = {"id", "coach_id", "team_id", "copied_from_id", "updated_by", "updated_at"}
 
 
 def split_csv(value) -> list[str]:
@@ -82,8 +82,9 @@ def copy_to_personal(db: Session, user_id: str, sources: list) -> list:
 def team_exercise_ids(db: Session, team: models.Team, csv: str, user_id: str) -> str:
     """Rewrites a session's exercise list so it only points into the team library.
 
-    Personal exercises of the caller or of the team's coach are copied in; ids the
-    team already owns, and ids nobody can resolve, are left as they are.
+    Only the caller's own personal exercises are copied in, so a co-coach cannot pull
+    the head coach's personal items into the team by id. Ids the team already owns,
+    and ids nobody can resolve, are left as they are.
     """
     ids = split_csv(csv)
     if not ids:
@@ -92,7 +93,7 @@ def team_exercise_ids(db: Session, team: models.Team, csv: str, user_id: str) ->
     out = []
     for exercise_id in ids:
         row = rows.get(exercise_id)
-        if row is not None and row.team_id is None and row.coach_id in (user_id, team.coach_id):
+        if row is not None and row.team_id is None and row.coach_id == user_id:
             exercise_id = copy_to_team(db, team, [row])[0].id
         out.append(exercise_id)
     return ",".join(out)

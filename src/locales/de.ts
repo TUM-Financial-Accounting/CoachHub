@@ -1275,6 +1275,21 @@ export const de: TranslationDict = {
     decline: 'Ablehnen',
     accepted: 'Du kannst {{team}} jetzt ansehen',
     readOnlyBanner: 'Nur Lesezugriff — dieses Team gehört {{name}}',
+    editBanner: 'Team von {{name}} — du darfst bearbeiten: {{areas}}',
+    mayEdit: 'Darf bearbeiten',
+    areas: {
+      kader: 'Kader',
+      training: 'Training',
+      matches: 'Spiele',
+      events: 'Termine',
+      library: 'Teambibliothek',
+    },
+  },
+  lastEdit: {
+    by: 'Zuletzt geändert von {{name}}',
+    byAt: 'Zuletzt geändert von {{name}} · {{when}}',
+    you: 'dir',
+    formerMember: 'einem ehemaligen Mitglied',
   },
   myCalendar: {
     title: 'Mein Kalender',

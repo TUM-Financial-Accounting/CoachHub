@@ -29,3 +29,6 @@ DEFAULT_MATCH_MINUTES = 90
 INVITE_PENDING = "pending"
 INVITE_STATUSES = (INVITE_PENDING, "accepted", "declined", "cancelled")
 INVITE_VALID_DAYS = 14
+
+# Areas a head coach can open for editing to a co-coach, one by one.
+TEAM_AREAS = ("kader", "training", "matches", "events", "library")

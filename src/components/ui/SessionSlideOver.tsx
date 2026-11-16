@@ -12,6 +12,7 @@ import { parseDrawing } from '../../lib/drillDrawing';
 import { DrillCanvas } from '../drill/DrillCanvas';
 import { intensityMeta } from '../../lib/domain';
 import { splitCsv } from '../../lib/csv';
+import { LastEdited } from '../LastEdited';
 
 export default function SessionSlideOver({
     session, allPlayers, allExercises, isPast, onClose, onEdit, onDelete, onExportPDF,
@@ -78,6 +79,7 @@ export default function SessionSlideOver({
                                 </div>
                                 <div className="pb-1 min-w-0">
                                     <h2 className="text-xl font-bold text-foreground truncate">{session.focus}</h2>
+                                    <LastEdited updatedBy={session.updatedBy} updatedAt={session.updatedAt} className="mt-0.5" />
                                     <div className="flex items-center gap-2 mt-1 flex-wrap">
                                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${style.badge}`}>
                                             {t(intensityMeta(session.intensity).labelKey)}

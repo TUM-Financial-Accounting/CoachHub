@@ -38,7 +38,7 @@ export default function TrainingManager() {
     const { t, i18n } = useTranslation();
     const equipmentLabel = useEquipmentLabel();
     const { activeTeam } = useTeam();
-    const { canEdit } = useTeamAccess();
+    const canEdit = useTeamAccess().can('training');
     const { activeSeason } = useSeason();
     const [sessions, setSessions] = useState<TrainingSession[]>([]);
     const [exportingId, setExportingId] = useState<string | null>(null);

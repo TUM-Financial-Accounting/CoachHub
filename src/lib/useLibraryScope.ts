@@ -24,8 +24,9 @@ export function useLibraryScope(personalOnly = false) {
   }, [chosen]);
 
   const team = personalOnly ? null : activeTeam;
-  // A shared team's library is view-only, and personal items stay out of it.
-  const readOnly = !!team && !team.isOwner;
+  // A shared team's library is view-only unless its head coach opened it; personal items stay out of a read-only one.
+  const canEditTeam = (t: typeof activeTeam) => !!t && (t.isOwner || t.permissions.includes('library'));
+  const readOnly = !!team && !canEditTeam(team);
   return {
     team,
     // undefined = the personal library, which is what the services expect
@@ -34,6 +35,6 @@ export function useLibraryScope(personalOnly = false) {
     showPersonal: !!team && !readOnly && chosen,
     setShowPersonal: setChosen,
     // On the personal page, items can be added to the team picked in the sidebar
-    targetTeam: personalOnly && activeTeam?.isOwner ? activeTeam : null,
+    targetTeam: personalOnly && canEditTeam(activeTeam) ? activeTeam : null,
   };
 }

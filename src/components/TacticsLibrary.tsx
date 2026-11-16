@@ -19,6 +19,7 @@ import { Tactic, CustomFormation } from '../types/models';
 import { LibraryService, FormationService } from '../services';
 import { uuid } from '../lib/uuid';
 import { ALL_FORMATIONS } from '../lib/formations';
+import { LastEdited } from './LastEdited';
 
 // personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
 export default function TacticsLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
@@ -64,7 +65,8 @@ export default function TacticsLibrary({ personalOnly = false }: { personalOnly?
 
   useEffect(() => {
     fetchTactics();
-    FormationService.getAll().then(setCustomFormations).catch(() => {});
+    // A team's tactics use its owner's formations, also when a co-coach edits them.
+    FormationService.getAll(teamId).then(setCustomFormations).catch(() => {});
   }, [teamId]);
 
   const handleCustomFormationCreated = (formation: CustomFormation) => {
@@ -284,8 +286,9 @@ export default function TacticsLibrary({ personalOnly = false }: { personalOnly?
                       {selected.formation}
                     </span>
                     <h2 className="text-2xl font-bold text-foreground tracking-tight">{selected.name}</h2>
+                    {selected.teamId && <LastEdited updatedBy={selected.updatedBy} updatedAt={selected.updatedAt} className="mt-1" />}
                   </div>
-                  {selected.isCustom && !readOnly && (
+                  {selected.isCustom && (
                     <div className="flex gap-2 shrink-0">
                       {personal.isPersonal(selected.id) && (
                         <button
@@ -305,14 +308,14 @@ export default function TacticsLibrary({ personalOnly = false }: { personalOnly?
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
                         ><Copy size={12} /> {t('libraries.copyToPersonal')}</button>
                       )}
-                      <button
+                      {!readOnly && <><button
                         onClick={() => openEdit(selected)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-surface text-muted hover:text-foreground text-xs font-bold border border-border transition-colors"
                       ><Edit2 size={12} /> {t('common.edit')}</button>
                       <button
                         onClick={() => setConfirmDeleteId(selected.id)}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-hover hover:bg-rose-900/50 text-muted hover:text-rose-400 text-xs font-bold border border-border transition-colors"
-                      ><Trash2 size={12} /> {t('common.delete')}</button>
+                      ><Trash2 size={12} /> {t('common.delete')}</button></>}
                     </div>
                   )}
                 </div>
@@ -377,14 +380,14 @@ export default function TacticsLibrary({ personalOnly = false }: { personalOnly?
                   ...customFormations.map(f => ({ label: t('libraries.customFormationLabel', { name: f.name }), value: f.name })),
                 ]}
               />
-              <button
+              {(!team || team.isOwner) && <button
                 type="button"
                 onClick={() => setShowCustomFormationModal(true)}
                 className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 text-xs font-bold transition-all border border-blue-500/30"
               >
                 <Plus size={14} />
                 {t('libraries.customFormation')}
-              </button>
+              </button>}
             </div>
             <div className="space-y-2"><label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">{t('common.description')}</label>
             <textarea className="w-full bg-surface-hover border border-border text-foreground rounded-xl px-4 py-3.5 text-sm outline-none placeholder:text-muted focus:bg-surface focus:border-primary/50 focus:ring-4 focus:ring-primary/10 hover:border-border resize-none h-24 custom-scrollbar transition-all" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} /></div>

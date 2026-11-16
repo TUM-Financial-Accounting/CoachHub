@@ -28,6 +28,8 @@ interface WeekCalendarProps {
   onItemClick?: (item: CalendarItem) => void;
   // Makes items draggable. Called on drop with the target date and start minutes (snapped to 15); the caller keeps the duration.
   onItemMove?: (item: CalendarItem, date: string, startMinutes: number) => void;
+  // Limits dragging to some items; every item is movable when left out.
+  canMoveItem?: (item: CalendarItem) => boolean;
 }
 
 const KIND_STYLES: Record<CalendarKind, string> = {
@@ -163,7 +165,7 @@ function EventBlock({ item, top, height, left, width, compact, onItemClick, canD
   );
 }
 
-function DayColumn({ dayKey, laid, hours, rowHeight, effStart, effEnd, gridHeight, compact, onSlotClick, onItemClick, onItemMove }: {
+function DayColumn({ dayKey, laid, hours, rowHeight, effStart, effEnd, gridHeight, compact, onSlotClick, onItemClick, onItemMove, canMoveItem }: {
   dayKey: string;
   laid: { item: CalendarItem; lane: number; lanes: number }[];
   hours: number[];
@@ -175,6 +177,7 @@ function DayColumn({ dayKey, laid, hours, rowHeight, effStart, effEnd, gridHeigh
   onSlotClick?: (date: string, hour: number) => void;
   onItemClick?: (item: CalendarItem) => void;
   onItemMove?: (item: CalendarItem, date: string, startMinutes: number) => void;
+  canMoveItem?: (item: CalendarItem) => boolean;
 }) {
   const colRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<{ start: number; duration: number } | null>(null);
@@ -252,7 +255,7 @@ function DayColumn({ dayKey, laid, hours, rowHeight, effStart, effEnd, gridHeigh
             width={`calc(${widthPct}% - 4px)`}
             compact={compact}
             onItemClick={onItemClick}
-            canDrag={!!onItemMove}
+            canDrag={!!onItemMove && (canMoveItem?.(item) ?? true)}
           />
         );
       })}
@@ -269,6 +272,7 @@ export default function WeekCalendar({
   onSlotClick,
   onItemClick,
   onItemMove,
+  canMoveItem,
 }: WeekCalendarProps) {
   const { i18n } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -452,6 +456,7 @@ export default function WeekCalendar({
                 onSlotClick={onSlotClick}
                 onItemClick={onItemClick}
                 onItemMove={onItemMove}
+                canMoveItem={canMoveItem}
               />
             );
           })}

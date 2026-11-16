@@ -6,7 +6,7 @@ A modern, coach-centric web dashboard for managing sports teams, training sessio
 
 - Dashboard - Team statistics, attendance trends, weekly calendar widget, and quick actions
 - Seasons & Teams - Multiple seasons and teams per coach, with team cloning between seasons
-- Team Sharing - The head coach (Haupttrainer) invites co-coaches by email from the squad page ("Mitglieder"). The invitee accepts or declines in the app after signing in, also right after signing up; no mail is sent. Invites are valid 14 days and can be withdrawn. Co-coaches can view everything of the team (squad, trainings with attendance, matches, events, statistics, season report, team library) but not change it; they can leave, the head coach can remove them. Cloning a team into the next season keeps its members. The team selector lists "My teams" and "Shared with me", each with its season, and switches the season with the team
+- Team Sharing - The head coach (Haupttrainer) invites co-coaches by email from the squad page ("Mitglieder"). The invitee accepts or declines in the app after signing in, also right after signing up; no mail is sent. Invites are valid 14 days and can be withdrawn. Co-coaches can view everything of the team (squad, trainings with attendance, matches, events, statistics, season report, team library). In "Mitglieder" the head coach opens areas for editing per co-coach — Kader, Training, Spiele, Termine, Teambibliothek; the default is view only. A co-coach edits only those areas (with Kader: add players, edit profiles, take them out of the team, season rating — deleting a profile from the pool stays with the head coach), and what they create belongs to the head coach. Shared teams show who changed a player, training, match, event or library item last. Co-coaches can leave, the head coach can remove them. Cloning a team into the next season keeps its members and their rights. The team selector lists "My teams" and "Shared with me", each with its season, and switches the season with the team
 - My Calendar - Personal page with the trainings, matches and events of all own and shared teams, one colour per team, each team switchable on and off. Google Calendar sync still covers own teams only
 - Team Management - Player profiles, photos, roster management, and per-team performance ratings
 - Trial Players - Track trialists ("Probespieler") with home club, star rating, and scouting notes; sign them to the squad with one click
@@ -258,7 +258,8 @@ Tests live next to the code they cover as `*.test.ts`.
 | PUT / DELETE | `/teams/{id}` | Update / delete a team |
 | POST | `/teams/{id}/clone` | Clone a team into another season (players, team library and members) |
 | GET | `/teams/accessible` | Own teams of all seasons plus teams shared with the caller, with `season_name`, `owner_name`, `is_owner` |
-| GET | `/teams/{team_id}/members` | Head coach and co-coaches; open invites only for the head coach |
+| GET | `/teams/{team_id}/members` | Head coach and co-coaches with their `permissions`; open invites only for the head coach |
+| PUT | `/teams/{team_id}/members/{user_id}` | Head coach sets a co-coach's editable areas (`permissions`: subset of `kader`, `training`, `matches`, `events`, `library`) |
 | POST | `/teams/{team_id}/invites` | Invite a co-coach by email (head coach only; 14 days) |
 | DELETE | `/team_invites/{id}` | Withdraw an open invite (head coach only) |
 | DELETE | `/teams/{team_id}/members/{user_id}` | Head coach removes a co-coach, or a co-coach leaves |
@@ -277,8 +278,8 @@ Tests live next to the code they cover as `*.test.ts`.
 | PUT / DELETE | `/principles/{id}` | Update / delete a principle |
 | GET / POST | `/tactics` | List / create tactics |
 | PUT / DELETE | `/tactics/{id}` | Update / delete a tactic |
-| POST | `/teams/{team_id}/library/import` | Copy personal items into the team library (`exercise_ids`, `basic_ids`, `principle_ids`, `tactic_ids`); exercises bring their linked items, a repeat returns the earlier copy |
-| POST | `/library/copy-to-personal` | Copy team library items into the caller's personal library |
+| POST | `/teams/{team_id}/library/import` | Copy personal items into the team library (`exercise_ids`, `basic_ids`, `principle_ids`, `tactic_ids`); exercises bring their linked items, a repeat returns the earlier copy. A co-coach needs the `library` right; drills alone also pass with `training` |
+| POST | `/library/copy-to-personal` | Copy team library items into the caller's personal library (own teams and teams shared with the caller) |
 | GET / POST | `/training_sessions` | List / create training sessions |
 | PUT / DELETE | `/training_sessions/{id}` | Update / delete a session (`?scope=this\|future\|all` for series; series-wide updates keep dates) |
 | POST | `/training_series` | Create a recurring series (`frequency`: weekly / biweekly / monthly, `weekdays`: 0=Mon..6=Sun, ends on `series_end_date` or after `occurrences`, max 200) |
@@ -392,6 +393,7 @@ to run against anything but SQLite.
 | `tests/test_recurrence.py` | `recurrence.expand` patterns (weekly, biweekly, monthly n-th weekday) |
 | `tests/test_attendance.py` | Training attendance: save/replace, validation, per-coach isolation, cascade on session/player/team delete |
 | `tests/test_substitutions.py` | Match bench and length, substitutions, validation, isolation, cascade on match/player/season delete |
+| `tests/test_team_permissions.py` | Per-area edit rights: only the head coach sets them, each area opens only its own routes, rows stay the owner's, foreign players/seasons rejected, profiles not deletable, revoking, clone keeps rights, outsiders still 404 |
 | `tests/test_team_sharing.py` | Invite → accept → read-only access, writes rejected for members, outsiders still 404, invite email binding, decline/expiry, invites for not-yet-registered emails, leave/remove, clone keeps members, personal calendar |
 | `tests/test_team_library.py` | Personal vs team libraries, import with linked items, copy-to-personal, sessions only pointing into the team library, clone/delete, the one-off migration, isolation |
 | `tests/test_auth.py` | Register, login, logout, password reset, email verification |
@@ -499,10 +501,16 @@ db.query(models.Match).filter(
 
 **Shared teams.** `team_members` lists co-coaches of a team; the owner
 (`teams.coach_id`) is never a row there. Read routes that take a team use
-`readable_team_ids()` / `require_readable_team()` (owned **or** member), every
-write keeps `require_owned_team()`. So sharing is view-only on the server, not
-only in the UI. `GET /players?team_id=` of a shared team filters by the team
-owner and hides the owner's other team assignments.
+`readable_team_ids()` / `require_readable_team()` (owned **or** member). Writes
+on team data use `writable_team_ids(db, user, area)` / `require_team_access(…,
+area)`: owned teams plus the shared teams whose head coach opened that area
+(`team_members.permissions`). Rows a co-coach creates get the team owner's
+`coach_id`, players and seasons in a request are checked against the owner, and
+Google Calendar pushes go to the owner's account. Team settings, members,
+deleting a team and deleting a player profile stay `require_owned_team()` only.
+`GET /players?team_id=` of a shared team filters by the team owner and hides the
+owner's other team assignments. `updated_by` / `updated_at` on players,
+sessions, matches, events and the four library tables record the last writer.
 
 Unauthorized access returns **404, not 403** — deliberately, so the API never
 confirms that someone else's id exists.
@@ -567,7 +575,7 @@ Honest list of the sharp edges, for whoever picks this up next.
 | Data model | Multi-value fields (`selected_players`, `selected_exercises`, `linked_tactics`, `linked_basics`, `linked_principles`, `equipment`) are comma-separated strings, not join tables. They cannot be queried or joined on. |
 | Equipment names | The equipment choices (`EQUIPMENT_OPTIONS` in `src/lib/domain.ts`) are stored and shown as English text, so German users see English. Translating them means storing a canonical key like the exercise categories do, which needs a migration of existing rows. |
 | Routing | `backend/main.py` is ~1,900 lines of routes in one file. It should be split into per-resource FastAPI routers. Route naming is mixed (`/custom_formations` vs `/forgot-password`, `/match/suggested-formation` vs `/matches/...`) but is part of the API contract, so it stays. |
-| Sharing | Co-coaches are view-only (stage 2). Per-area edit rights, "last changed by" and copying from a shared team library are planned. A co-coach's pool and trial players stay their own; the squad page of a shared team shows only the squad. |
+| Sharing | A co-coach's pool and trial players stay their own; the squad page of a shared team shows only the squad. Custom formations belong to the head coach — a co-coach picks from them but cannot add one. Rights changed by the head coach reach an open co-coach session when its tab is focused again. |
 | Caching | The season/team contexts are a hand-rolled cache. `cache:seasons:v1` / `cache:teams:v3` / `cache:accessible-teams:v1` never expire — a schema change needs a manual key bump. TanStack Query would remove roughly 200 lines. |
 | Bundle | No route-level code splitting; one bundle ships everything, so the login page pulls in Recharts and jsPDF. |
 | Tests | Frontend logic and a backend `pytest` suite on SQLite (see Testing). No component tests, no CI. |

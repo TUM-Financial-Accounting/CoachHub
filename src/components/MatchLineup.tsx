@@ -26,6 +26,7 @@ import { DEFAULT_MATCH_MINUTES } from '../lib/minutes';
 import { DEFAULT_FORMATION, FORMATIONS, FORMATION_GROUPS } from '../lib/formations';
 import { PLAYER_STATUS } from '../lib/domain';
 import { isPast, parseLocalDate, todayISO } from '../lib/dates';
+import { LastEdited } from './LastEdited';
 
 // --- Sub-Components ---
 
@@ -96,7 +97,8 @@ function PositionSlotComponent({ slot, player, onDrop, onRemove, onClick, readOn
 export default function MatchLineup() {
   const { t } = useTranslation();
   const { activeTeam } = useTeam();
-  const { canEdit } = useTeamAccess();
+  const { can, isOwner } = useTeamAccess();
+  const canEdit = can('matches');
   const { activeSeason } = useSeason();
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const [lineup, setLineup] = useState<Map<string, LineupPlayer>>(new Map());
@@ -565,6 +567,7 @@ useEffect(() => {
                         <span className="flex items-center gap-2"><Users size={14} className="text-blue-500" /> {matchDetails.time || t('matches.timeTbd')}</span>
                         <span className="flex items-center gap-2"><MapPin size={14} className="text-blue-500" /> {matchDetails.location || t('matches.locationHome')}</span>
                     </div>
+                    <LastEdited updatedBy={matchDetails.updatedBy} updatedAt={matchDetails.updatedAt} className="mt-2" />
                 </>
             ) : (
                 <div className="text-muted flex items-center gap-3">
@@ -918,7 +921,8 @@ useEffect(() => {
             </div>
           )}
 
-          <div className="pt-2 border-t border-border">
+          {/* Custom formations belong to the head coach, so a co-coach picks from theirs but cannot add one. */}
+          {isOwner && <div className="pt-2 border-t border-border">
             <button
               onClick={() => { setShowCustomFormationModal(true); setShowFormationPicker(false); }}
               className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 text-xs font-bold transition-all border border-blue-500/30"
@@ -926,7 +930,7 @@ useEffect(() => {
               <Plus size={14} />
               {t('libraries.customFormation')}
             </button>
-          </div>
+          </div>}
         </div>
       )}
 

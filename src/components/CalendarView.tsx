@@ -14,7 +14,7 @@ import RecurrenceFields from './RecurrenceFields';
 import SeriesDeleteDialog from './SeriesDeleteDialog';
 import SeriesScopePicker from './SeriesScopePicker';
 
-import { TrainingSession, MatchDetails, CalendarEvent, Player } from '../types/models';
+import { TrainingSession, MatchDetails, CalendarEvent, Player, TeamArea } from '../types/models';
 import { Page } from '../types/ui';
 import { TrainingService, MatchService, EventService, PlayerService } from '../services';
 import { useTeam } from '../contexts/TeamContext';
@@ -27,12 +27,15 @@ import { DEFAULT_FORMATION } from '../lib/formations';
 import { DEFAULT_INTENSITY, INTENSITIES, intensityMeta } from '../lib/domain';
 import { addMinutes, endsAfterStart, minutesToLabel, toMinutes, todayISO } from '../lib/dates';
 import { Recurrence, SeriesScope, noRecurrence, recurrenceError, seriesPattern } from '../lib/recurrence';
+import { LastEdited } from './LastEdited';
 
 interface CalendarViewProps {
   onNavigate: (page: Page) => void;
 }
 
 type EventType = 'event' | 'training' | 'match';
+const TYPE_KEYS: EventType[] = ['event', 'training', 'match'];
+const KIND_AREA: Record<EventType, TeamArea> = { event: 'events', training: 'training', match: 'matches' };
 
 const emptyForm = {
   type: 'event' as EventType,
@@ -50,7 +53,10 @@ const emptyForm = {
 export default function CalendarView({ onNavigate }: CalendarViewProps) {
   const { t, i18n } = useTranslation();
   const { activeTeam } = useTeam();
-  const { canEdit } = useTeamAccess();
+  const { can } = useTeamAccess();
+  // On a shared team each kind is editable only with its area opened.
+  const canKind = (kind: CalendarItem['kind']) => kind !== 'birthday' && can(KIND_AREA[kind]);
+  const creatable = TYPE_KEYS.filter(canKind);
   const { activeSeason } = useSeason();
   const { settings } = useSettings();
 
@@ -215,6 +221,7 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
     const start = hour != null ? `${String(hour).padStart(2, '0')}:00` : '17:00';
     setForm({
       ...emptyForm,
+      type: creatable.includes(emptyForm.type) ? emptyForm.type : creatable[0],
       date: date ?? todayISO(),
       startTime: start,
       endTime: addMinutes(start, 60),
@@ -242,7 +249,7 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
   const handleItemClick = (item: CalendarItem) => {
     if (item.kind === 'event') {
       const ev = events.find(e => e.id === item.id);
-      if (ev && canEdit) openEditEvent(ev);
+      if (ev && canKind('event')) openEditEvent(ev);
     } else if (item.kind === 'training') {
       onNavigate('session-planner');
     } else if (item.kind === 'birthday') {
@@ -464,7 +471,7 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
             <p className="text-sm text-muted mt-0.5">{t('page.calendarSubtitle')}</p>
           </div>
         </div>
-        {canEdit && <Button onClick={() => openCreate()} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">
+        {creatable.length > 0 && <Button onClick={() => openCreate()} icon={<Plus size={18} />} className="shadow-lg shadow-primary/20">
           {t('calendar.newEvent')}
         </Button>}
       </div>
@@ -500,9 +507,10 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
           items={items}
           startHour={settings.dayStartHour}
           endHour={settings.dayEndHour}
-          onSlotClick={canEdit ? (date, hour) => openCreate(date, hour) : undefined}
+          onSlotClick={creatable.length > 0 ? (date, hour) => openCreate(date, hour) : undefined}
           onItemClick={handleItemClick}
-          onItemMove={canEdit ? handleItemMove : undefined}
+          onItemMove={handleItemMove}
+          canMoveItem={item => canKind(item.kind)}
         />
       </div>
 
@@ -523,6 +531,7 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
         }
       >
         <div className="space-y-5">
+          {editingEventId && <LastEdited {...events.find(e => e.id === editingEventId)} className="-mt-1" />}
           {editingEventId && events.find(e => e.id === editingEventId)?.seriesId && (
             <SeriesScopePicker value={editScope} onChange={setEditScope} />
           )}
@@ -534,7 +543,7 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
                 { key: 'event', label: t('calendar.typeEvent') },
                 { key: 'training', label: t('calendar.typeTraining') },
                 { key: 'match', label: t('calendar.typeMatch') },
-              ] as const).map(opt => (
+              ] as const).filter(opt => creatable.includes(opt.key)).map(opt => (
                 <button
                   key={opt.key}
                   type="button"

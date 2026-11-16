@@ -18,7 +18,7 @@ export default function AttendanceEditor({ session, allPlayers }: { session: Tra
   const [recorded, setRecorded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const { canEdit } = useTeamAccess();
+  const canEdit = useTeamAccess().can('training');
 
   useEffect(() => {
     let cancelled = false;

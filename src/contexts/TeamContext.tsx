@@ -186,14 +186,28 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
     refreshTeams();
   }, [isAuthenticated, activeSeason, seasonsLoading]);
 
+  // A head coach may change rights or remove the coach meanwhile; coming back to the tab picks that up.
+  const refreshRef = useRef(refreshTeams);
+  refreshRef.current = refreshTeams;
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshRef.current(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [isAuthenticated]);
+
   // The accessible list also covers an own team of another season right after selectTeam, before /teams answers.
   const fromAccessible = teams.some(t => t.id === activeTeamIdState)
     ? undefined
     : accessibleTeams.find(t => t.id === activeTeamIdState && t.seasonId === activeSeason?.id);
   const waitingForShared = !!fromAccessible && !fromAccessible.isOwner && !accessibleFresh;
-  const activeTeam = teams.find(t => t.id === activeTeamIdState)
+  const resolved = teams.find(t => t.id === activeTeamIdState)
     || (waitingForShared ? undefined : fromAccessible)
     || null;
+  // Same content, same object: a background refresh must not make pages that depend on activeTeam reload.
+  const stableTeam = useRef<Team | null>(resolved);
+  if (JSON.stringify(stableTeam.current) !== JSON.stringify(resolved)) stableTeam.current = resolved;
+  const activeTeam = stableTeam.current;
 
   return (
     <TeamContext.Provider value={{ teams, accessibleTeams, activeTeam, setActiveTeamId, selectTeam, refreshTeams, loading: loading || waitingForShared }}>

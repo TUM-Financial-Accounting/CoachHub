@@ -7,11 +7,11 @@ from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Response,
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 import models, schemas, database, security, email_service, google_calendar, recurrence, team_library
-from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, FEEDBACK_STATUS_RESOLVED, INVITE_PENDING, INVITE_VALID_DAYS, ROLE_COACH
+from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, FEEDBACK_STATUS_RESOLVED, INVITE_PENDING, INVITE_VALID_DAYS, ROLE_COACH, TEAM_AREAS
 import uuid, os, shutil, secrets, logging, sys
 
 # stdout, so Railway doesn't flag every line as an error.
@@ -26,6 +26,9 @@ models.Base.metadata.create_all(bind=database.engine)
 # so newly-introduced nullable columns are added here instead. Postgres'
 # "ADD COLUMN IF NOT EXISTS" makes this safe to run on every startup, and a
 # failure must never take the API down.
+# Tables that record their last writer (updated_by / updated_at).
+EDITED_TABLES = ("players", "training_sessions", "matches", "events", "exercises", "basics", "principles", "tactics")
+
 def _ensure_columns():
     from sqlalchemy import text
     statements = [
@@ -44,6 +47,9 @@ def _ensure_columns():
         "ALTER TABLE matches ADD COLUMN IF NOT EXISTS locked BOOLEAN NOT NULL DEFAULT FALSE",
         *(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS team_id VARCHAR REFERENCES teams(id)" for table in ("exercises", "basics", "principles", "tactics")),
         *(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS copied_from_id VARCHAR" for table in ("exercises", "basics", "principles", "tactics")),
+        "ALTER TABLE team_members ADD COLUMN IF NOT EXISTS permissions VARCHAR NOT NULL DEFAULT ''",
+        *(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS updated_by VARCHAR" for table in EDITED_TABLES),
+        *(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP" for table in EDITED_TABLES),
     ]
     try:
         with database.engine.begin() as conn:
@@ -178,6 +184,35 @@ def require_readable_team(db: Session, user: models.User, team_id: Optional[str]
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
     return team
+
+def member_permissions(member: Optional[models.TeamMember]) -> list[str]:
+    return [a for a in team_library.split_csv(member.permissions if member else "") if a in TEAM_AREAS]
+
+def writable_team_ids(db: Session, user: models.User, area: str) -> list[str]:
+    # Owned teams plus the shared teams whose head coach opened `area` to this coach.
+    rows = db.query(models.TeamMember).filter(models.TeamMember.user_id == user.id).all()
+    return owned_team_ids(db, user) + [m.team_id for m in rows if area in member_permissions(m)]
+
+def require_team_access(db: Session, user: models.User, team_id: Optional[str], area: str) -> models.Team:
+    team = None
+    if team_id and team_id in writable_team_ids(db, user, area):
+        team = db.get(models.Team, team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    return team
+
+def team_owner(db: Session, team_id: Optional[str]) -> Optional[models.User]:
+    team = db.get(models.Team, team_id) if team_id else None
+    return db.get(models.User, team.coach_id) if team and team.coach_id else None
+
+def require_member_season(team: models.Team, season_id: Optional[str], user: models.User) -> None:
+    """A co-coach writes only into the shared team's own season."""
+    if team.coach_id != user.id and season_id not in (None, team.season_id):
+        raise HTTPException(status_code=404, detail="Season not found")
+
+def touch(row, user: models.User) -> None:
+    row.updated_by = user.id
+    row.updated_at = models.utcnow()
 
 def parse_iso_date(value: str) -> date:
     try:
@@ -750,8 +785,11 @@ def get_events(team_id: Optional[str] = None, season_id: Optional[str] = None, d
 
 @app.post("/events", response_model=schemas.Event)
 def create_event(item: schemas.EventCreate, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    owner = current_user
     if item.team_id:
-        require_owned_team(db, current_user, item.team_id)
+        team = require_team_access(db, current_user, item.team_id, "events")
+        require_member_season(team, item.season_id, current_user)
+        owner = team_owner(db, team.id)
     date_obj = parse_iso_date(item.date)
     db_item = models.Event(
         title=item.title,
@@ -762,13 +800,23 @@ def create_event(item: schemas.EventCreate, background: BackgroundTasks, db: Ses
         end_time=item.end_time,
         team_id=item.team_id,
         season_id=item.season_id,
-        coach_id=current_user.id,
+        coach_id=owner.id,
     )
+    touch(db_item, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
-    _gcal_push(background, current_user, "event", db_item.id)
+    _gcal_push(background, owner, "event", db_item.id)
     return db_item
+
+def _editable_event(db: Session, user: models.User, event_id: str) -> models.Event:
+    event = db.query(models.Event).filter(
+        models.Event.id == event_id,
+        or_(models.Event.coach_id == user.id, models.Event.team_id.in_(writable_team_ids(db, user, "events"))),
+    ).first()
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+    return event
 
 @app.put("/events/{id}", response_model=schemas.Event)
 def update_event(
@@ -779,17 +827,17 @@ def update_event(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    db_item = db.query(models.Event).filter(models.Event.id == id, models.Event.coach_id == current_user.id).first()
-    if not db_item:
-        raise HTTPException(status_code=404, detail="Event not found")
+    db_item = _editable_event(db, current_user, id)
+    # Series rows and the Google calendar belong to the event's coach, also when a co-coach edits.
+    owner = db.get(models.User, db_item.coach_id) or current_user
 
     if scope in ("future", "all") and db_item.series_id:
         # Dates stay put — the pattern is what places each occurrence.
         series = db.query(models.EventSeries).filter(
-            models.EventSeries.id == db_item.series_id, models.EventSeries.coach_id == current_user.id,
+            models.EventSeries.id == db_item.series_id, models.EventSeries.coach_id == db_item.coach_id,
         ).first()
         rows = db.query(models.Event).filter(
-            models.Event.series_id == db_item.series_id, models.Event.coach_id == current_user.id,
+            models.Event.series_id == db_item.series_id, models.Event.coach_id == db_item.coach_id,
         )
         if scope == "future":
             rows = rows.filter(models.Event.date >= db_item.date)
@@ -801,9 +849,11 @@ def update_event(
             target.location = item.location
             target.start_time = item.start_time
             target.end_time = item.end_time
+            if isinstance(target, models.Event):
+                touch(target, current_user)
         db.commit()
         db.refresh(db_item)
-        _gcal_resync(background, current_user)
+        _gcal_resync(background, owner)
         return db_item
 
     db_item.title = item.title
@@ -812,9 +862,10 @@ def update_event(
     db_item.date = parse_iso_date(item.date)
     db_item.start_time = item.start_time
     db_item.end_time = item.end_time
+    touch(db_item, current_user)
     db.commit()
     db.refresh(db_item)
-    _gcal_push(background, current_user, "event", db_item.id)
+    _gcal_push(background, owner, "event", db_item.id)
     return db_item
 
 @app.delete("/events/{id}")
@@ -825,16 +876,16 @@ def delete_event(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    db_item = db.query(models.Event).filter(models.Event.id == id, models.Event.coach_id == current_user.id).first()
-    if not db_item:
-        raise HTTPException(status_code=404, detail="Event not found")
+    db_item = _editable_event(db, current_user, id)
+    # Series rows and the Google calendar belong to the event's coach, also when a co-coach edits.
+    owner = db.get(models.User, db_item.coach_id) or current_user
 
     if scope in ("future", "all") and db_item.series_id:
         series = db.query(models.EventSeries).filter(
-            models.EventSeries.id == db_item.series_id, models.EventSeries.coach_id == current_user.id,
+            models.EventSeries.id == db_item.series_id, models.EventSeries.coach_id == db_item.coach_id,
         ).first()
         rows = db.query(models.Event).filter(
-            models.Event.series_id == db_item.series_id, models.Event.coach_id == current_user.id,
+            models.Event.series_id == db_item.series_id, models.Event.coach_id == db_item.coach_id,
         )
         if scope == "future":
             rows = rows.filter(models.Event.date >= db_item.date)
@@ -846,24 +897,27 @@ def delete_event(
             else:
                 series.series_end_date = previous_day
         db.commit()
-        _gcal_resync(background, current_user)
+        _gcal_resync(background, owner)
         return {"message": "Series events deleted"}
 
     db.delete(db_item)
     db.commit()
-    _gcal_delete(background, current_user, "event", id)
+    _gcal_delete(background, owner, "event", id)
     return {"message": "Deleted"}
 
 @app.post("/event_series")
 def create_event_series(item: schemas.EventSeriesCreate, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    owner = current_user
     if item.team_id:
-        require_owned_team(db, current_user, item.team_id)
-    if item.season_id and not db.query(models.Season).filter(models.Season.id == item.season_id, models.Season.coach_id == current_user.id).first():
+        team = require_team_access(db, current_user, item.team_id, "events")
+        require_member_season(team, item.season_id, current_user)
+        owner = team_owner(db, team.id)
+    if item.season_id and not db.query(models.Season).filter(models.Season.id == item.season_id, models.Season.coach_id == owner.id).first():
         raise HTTPException(status_code=404, detail="Season not found")
     start, end, days, dates = expand_series(item.frequency, item.weekdays, item.series_start_date, item.series_end_date, item.occurrences)
 
     series = models.EventSeries(
-        coach_id=current_user.id, team_id=item.team_id, season_id=item.season_id,
+        coach_id=owner.id, team_id=item.team_id, season_id=item.season_id,
         frequency=item.frequency, weekdays=",".join(str(d) for d in days),
         series_start_date=start, series_end_date=end,
         title=item.title, description=item.description, location=item.location,
@@ -873,12 +927,13 @@ def create_event_series(item: schemas.EventSeriesCreate, background: BackgroundT
     db.flush()
     for d in dates:
         db.add(models.Event(
-            coach_id=current_user.id, team_id=item.team_id, season_id=item.season_id,
+            coach_id=owner.id, team_id=item.team_id, season_id=item.season_id,
             title=item.title, description=item.description, location=item.location,
             date=d, start_time=item.start_time, end_time=item.end_time, series_id=series.id,
+            updated_by=current_user.id, updated_at=models.utcnow(),
         ))
     db.commit()
-    _gcal_resync(background, current_user)
+    _gcal_resync(background, owner)
     return {"series_id": series.id, "occurrences_created": len(dates)}
 
 # ==========================
@@ -979,7 +1034,7 @@ def clone_team(id: str, target_season_id: str, db: Session = Depends(database.ge
         db.add(new_tp)
     team_library.clone_team_library(db, source_team, new_team)
     for member in db.query(models.TeamMember).filter(models.TeamMember.team_id == id).all():
-        db.add(models.TeamMember(team_id=new_team.id, user_id=member.user_id))
+        db.add(models.TeamMember(team_id=new_team.id, user_id=member.user_id, permissions=member.permissions))
 
     db.commit()
     return new_team
@@ -1009,6 +1064,8 @@ def _team_summary(db: Session, team: models.Team, user: models.User) -> dict:
         "season_name": season.name if season else None,
         "owner_name": _user_label(owner),
         "is_owner": team.coach_id == user.id,
+        # What the caller may edit here: everything on an own team, the opened areas on a shared one.
+        "permissions": list(TEAM_AREAS) if team.coach_id == user.id else member_permissions(db.get(models.TeamMember, (team.id, user.id))),
     }
 
 def _open_invites(db: Session):
@@ -1035,8 +1092,10 @@ def get_team_members(team_id: str, db: Session = Depends(database.get_db), curre
         .order_by(models.TeamMember.joined_at)
         .all()
     )
-    members = [{"user_id": owner.id, "name": _user_label(owner), "email": owner.email, "role": "owner", "is_me": owner.id == current_user.id}] if owner else []
-    members += [{"user_id": u.id, "name": _user_label(u), "email": u.email, "role": "member", "is_me": u.id == current_user.id} for _, u in rows]
+    members = [{"user_id": owner.id, "name": _user_label(owner), "email": owner.email, "role": "owner",
+                "is_me": owner.id == current_user.id, "permissions": list(TEAM_AREAS)}] if owner else []
+    members += [{"user_id": u.id, "name": _user_label(u), "email": u.email, "role": "member",
+                 "is_me": u.id == current_user.id, "permissions": member_permissions(m)} for m, u in rows]
     invites = []
     # Pending invites are the owner's business; members only see who is in the team.
     if team.coach_id == current_user.id:
@@ -1122,6 +1181,19 @@ def decline_invite(id: str, db: Session = Depends(database.get_db), current_user
     db.commit()
     return {"message": "Declined"}
 
+@app.put("/teams/{team_id}/members/{user_id}")
+def set_member_permissions(team_id: str, user_id: str, item: schemas.MemberPermissionsUpdate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    """The head coach opens areas of the team to a co-coach for editing."""
+    require_owned_team(db, current_user, team_id)
+    member = db.get(models.TeamMember, (team_id, user_id))
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if any(area not in TEAM_AREAS for area in item.permissions):
+        raise HTTPException(status_code=400, detail=f"permissions must be a subset of {', '.join(TEAM_AREAS)}")
+    member.permissions = ",".join(a for a in TEAM_AREAS if a in item.permissions)
+    db.commit()
+    return {"user_id": user_id, "permissions": member_permissions(member)}
+
 @app.delete("/teams/{team_id}/members/{user_id}")
 def remove_team_member(team_id: str, user_id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     """The owner removes a member; a member can only remove themselves (leave)."""
@@ -1177,14 +1249,29 @@ def _library_rows(db: Session, user: models.User, model, team_id: Optional[str])
 def _library_owner(db: Session, user: models.User, team_id: Optional[str]) -> dict:
     """Owner columns for a new library row: the team's when ?team_id= is given, else the caller's."""
     if team_id:
-        team = require_owned_team(db, user, team_id)
+        team = require_team_access(db, user, team_id, "library")
         return {"coach_id": team.coach_id, "team_id": team.id}
     return {"coach_id": user.id, "team_id": None}
+
+def _editable_library_row(db: Session, user: models.User, model, item_id: str):
+    """The caller's own rows (personal and owned teams) or rows of a team that opened its library to them."""
+    row = db.query(model).filter(
+        model.id == item_id,
+        or_(model.coach_id == user.id, model.team_id.in_(writable_team_ids(db, user, "library"))),
+    ).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return row
 
 @app.post("/teams/{team_id}/library/import", response_model=schemas.LibraryBundle)
 def import_into_team_library(team_id: str, item: schemas.LibraryImport, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     """Copies items from the caller's personal library into the team (once; a repeat returns the earlier copy)."""
-    team = require_owned_team(db, current_user, team_id)
+    # Drills alone also come in with training rights: saving a session with them makes the same copy.
+    drills_only = bool(item.exercise_ids) and not (item.basic_ids or item.principle_ids or item.tactic_ids)
+    if drills_only and team_id in writable_team_ids(db, current_user, "training"):
+        team = db.get(models.Team, team_id)
+    else:
+        team = require_team_access(db, current_user, team_id, "library")
     sources = []
     for model, ids in ((models.Exercise, item.exercise_ids), (models.Basic, item.basic_ids), (models.Principle, item.principle_ids), (models.Tactic, item.tactic_ids)):
         if not ids:
@@ -1200,7 +1287,8 @@ def import_into_team_library(team_id: str, item: schemas.LibraryImport, db: Sess
 @app.post("/library/copy-to-personal", response_model=schemas.LibraryBundle)
 def copy_team_items_to_personal(item: schemas.LibraryImport, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     """Copies team library items into the caller's personal library."""
-    teams = owned_team_ids(db, current_user)
+    # Reading is enough: the copy lands in the caller's own library.
+    teams = readable_team_ids(db, current_user)
     sources = []
     for model, ids in ((models.Exercise, item.exercise_ids), (models.Basic, item.basic_ids), (models.Principle, item.principle_ids), (models.Tactic, item.tactic_ids)):
         if not ids:
@@ -1232,6 +1320,7 @@ def get_exercises(team_id: Optional[str] = None, db: Session = Depends(database.
 @app.post("/exercises", response_model=schemas.Exercise)
 def create_exercise(item: schemas.ExerciseCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_item = models.Exercise(**item.model_dump(), **_library_owner(db, current_user, team_id))
+    touch(db_item, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -1240,9 +1329,7 @@ def create_exercise(item: schemas.ExerciseCreate, team_id: Optional[str] = None,
 # --- UPDATE ---
 @app.put("/exercises/{exercise_id}", response_model=schemas.Exercise)
 def update_exercise(exercise_id: str, item: schemas.ExerciseCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_ex = db.query(models.Exercise).filter(models.Exercise.id == exercise_id, models.Exercise.coach_id == current_user.id).first()
-    if not db_ex:
-        raise HTTPException(status_code=404, detail="Exercise not found")
+    db_ex = _editable_library_row(db, current_user, models.Exercise, exercise_id)
     
     # Manually update fields to ensure safety
     db_ex.name = item.name
@@ -1259,6 +1346,7 @@ def update_exercise(exercise_id: str, item: schemas.ExerciseCreate, db: Session 
     db_ex.linked_tactics = item.linked_tactics
     db_ex.media_url = item.media_url
     db_ex.drawing = item.drawing
+    touch(db_ex, current_user)
 
     db.commit()
     db.refresh(db_ex)
@@ -1267,9 +1355,7 @@ def update_exercise(exercise_id: str, item: schemas.ExerciseCreate, db: Session 
 # --- DELETE ---
 @app.delete("/exercises/{exercise_id}")
 def delete_exercise(exercise_id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_ex = db.query(models.Exercise).filter(models.Exercise.id == exercise_id, models.Exercise.coach_id == current_user.id).first()
-    if not db_ex:
-        raise HTTPException(status_code=404, detail="Exercise not found")
+    db_ex = _editable_library_row(db, current_user, models.Exercise, exercise_id)
     
     db.delete(db_ex)
     db.commit()
@@ -1290,6 +1376,7 @@ def create_basic(item: schemas.BasicCreate, team_id: Optional[str] = None, db: S
         diagram_url=item.diagram_url,
         **_library_owner(db, current_user, team_id),
     )
+    touch(db_item, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -1297,12 +1384,12 @@ def create_basic(item: schemas.BasicCreate, team_id: Optional[str] = None, db: S
 
 @app.put("/basics/{id}")
 def update_basic(id: str, item: schemas.BasicCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Basic).filter(models.Basic.id == id, models.Basic.coach_id == current_user.id).first()
-    if not db_item: raise HTTPException(status_code=404, detail="Item not found")
+    db_item = _editable_library_row(db, current_user, models.Basic, id)
     
     db_item.name = item.name
     db_item.description = item.description
     db_item.diagram_url = item.diagram_url
+    touch(db_item, current_user)
     
     db.commit()
     db.refresh(db_item)
@@ -1310,9 +1397,7 @@ def update_basic(id: str, item: schemas.BasicCreate, db: Session = Depends(datab
 
 @app.delete("/basics/{id}")
 def delete_basic(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Basic).filter(models.Basic.id == id, models.Basic.coach_id == current_user.id).first()
-    if not db_item:
-        raise HTTPException(status_code=404, detail="Item not found")
+    db_item = _editable_library_row(db, current_user, models.Basic, id)
     db.delete(db_item)
     db.commit()
     return {"message": "Deleted"}
@@ -1336,6 +1421,7 @@ def create_principle(item: schemas.PrincipleCreate, team_id: Optional[str] = Non
         media_url=item.media_url,
         **_library_owner(db, current_user, team_id),
     )
+    touch(db_item, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -1343,8 +1429,7 @@ def create_principle(item: schemas.PrincipleCreate, team_id: Optional[str] = Non
 
 @app.put("/principles/{id}")
 def update_principle(id: str, item: schemas.PrincipleCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Principle).filter(models.Principle.id == id, models.Principle.coach_id == current_user.id).first()
-    if not db_item: raise HTTPException(status_code=404)
+    db_item = _editable_library_row(db, current_user, models.Principle, id)
     
     db_item.name = item.name
     db_item.game_phase = item.game_phase
@@ -1352,6 +1437,7 @@ def update_principle(id: str, item: schemas.PrincipleCreate, db: Session = Depen
     db_item.coaching_notes = item.coaching_notes
     db_item.implementation_tips = item.implementation_tips
     db_item.media_url = item.media_url
+    touch(db_item, current_user)
     
     db.commit()
     db.refresh(db_item) # This ensures we get the updated object back
@@ -1359,9 +1445,7 @@ def update_principle(id: str, item: schemas.PrincipleCreate, db: Session = Depen
 
 @app.delete("/principles/{id}")
 def delete_principle(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Principle).filter(models.Principle.id == id, models.Principle.coach_id == current_user.id).first()
-    if not db_item:
-        raise HTTPException(status_code=404, detail="Item not found")
+    db_item = _editable_library_row(db, current_user, models.Principle, id)
     db.delete(db_item)
     db.commit()
     return {"message": "Deleted"}
@@ -1387,6 +1471,7 @@ def create_tactic(item: schemas.TacticCreate, team_id: Optional[str] = None, db:
     if item.id:
         fields["id"] = item.id
     db_item = models.Tactic(**fields)
+    touch(db_item, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -1394,8 +1479,7 @@ def create_tactic(item: schemas.TacticCreate, team_id: Optional[str] = None, db:
 
 @app.put("/tactics/{id}")
 def update_tactic(id: str, item: schemas.TacticCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Tactic).filter(models.Tactic.id == id, models.Tactic.coach_id == current_user.id).first()
-    if not db_item: raise HTTPException(status_code=404, detail="Item not found")
+    db_item = _editable_library_row(db, current_user, models.Tactic, id)
 
     db_item.name = item.name
     db_item.formation = item.formation
@@ -1405,6 +1489,7 @@ def update_tactic(id: str, item: schemas.TacticCreate, db: Session = Depends(dat
     if item.diagram_url is not None:
         db_item.diagram_url = item.diagram_url
     db_item.suggested_drills = item.suggested_drills
+    touch(db_item, current_user)
     
     db.commit()
     db.refresh(db_item)
@@ -1412,9 +1497,7 @@ def update_tactic(id: str, item: schemas.TacticCreate, db: Session = Depends(dat
 
 @app.delete("/tactics/{id}")
 def delete_tactic(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Tactic).filter(models.Tactic.id == id, models.Tactic.coach_id == current_user.id).first()
-    if not db_item:
-        raise HTTPException(status_code=404, detail="Item not found")
+    db_item = _editable_library_row(db, current_user, models.Tactic, id)
     db.delete(db_item)
     db.commit()
     return {"message": "Deleted"}
@@ -1438,8 +1521,11 @@ def get_sessions(team_id: Optional[str] = None, season_id: Optional[str] = None,
 @app.post("/training_sessions")
 def create_session(item: schemas.TrainingSessionCreate, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     selected_exercises = item.selected_exercises
+    owner = current_user
     if item.team_id:
-        team = require_owned_team(db, current_user, item.team_id)
+        team = require_team_access(db, current_user, item.team_id, "training")
+        require_member_season(team, item.season_id, current_user)
+        owner = team_owner(db, team.id)
         selected_exercises = team_library.team_exercise_ids(db, team, selected_exercises, current_user.id)
     date_obj = parse_iso_date(item.date)
 
@@ -1454,10 +1540,11 @@ def create_session(item: schemas.TrainingSessionCreate, background: BackgroundTa
         selected_players=item.selected_players,
         selected_exercises=selected_exercises
     )
+    touch(db_item, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
-    _gcal_push(background, current_user, "training", db_item.id)
+    _gcal_push(background, owner, "training", db_item.id)
     return db_item
 
 @app.put("/training_sessions/{id}")
@@ -1471,9 +1558,10 @@ def update_session(
 ):
     db_item = db.query(models.TrainingSession).filter(
         models.TrainingSession.id == id,
-        models.TrainingSession.team_id.in_(owned_team_ids(db, current_user)),
+        models.TrainingSession.team_id.in_(writable_team_ids(db, current_user, "training")),
     ).first()
     if not db_item: raise HTTPException(status_code=404, detail="Session not found")
+    owner = team_owner(db, db_item.team_id) or current_user
 
     date_obj = parse_iso_date(item.date)
     if db_item.team_id:
@@ -1507,9 +1595,11 @@ def update_session(
             row.intensity = item.intensity
             row.selected_players = item.selected_players
             row.selected_exercises = item.selected_exercises
+            touch(row, current_user)
+        touch(db_item, current_user)
         db.commit()
         db.refresh(db_item)
-        _gcal_resync(background, current_user)
+        _gcal_resync(background, owner)
         return db_item
 
     # Default "this only" — full edit on the single row, mark as detached
@@ -1523,10 +1613,11 @@ def update_session(
     db_item.selected_exercises = item.selected_exercises
     if db_item.series_id:
         db_item.is_modified = True
+    touch(db_item, current_user)
 
     db.commit()
     db.refresh(db_item)
-    _gcal_push(background, current_user, "training", db_item.id)
+    _gcal_push(background, owner, "training", db_item.id)
     return db_item
 
 @app.delete("/training_sessions/{id}")
@@ -1539,9 +1630,10 @@ def delete_session(
 ):
     db_item = db.query(models.TrainingSession).filter(
         models.TrainingSession.id == id,
-        models.TrainingSession.team_id.in_(owned_team_ids(db, current_user)),
+        models.TrainingSession.team_id.in_(writable_team_ids(db, current_user, "training")),
     ).first()
     if not db_item: raise HTTPException(status_code=404)
+    owner = team_owner(db, db_item.team_id) or current_user
 
     if scope in ("future", "all") and db_item.series_id:
         rows = db.query(models.TrainingSession).filter(models.TrainingSession.series_id == db_item.series_id)
@@ -1562,12 +1654,12 @@ def delete_session(
             else:
                 series.series_end_date = previous_day
         db.commit()
-        _gcal_resync(background, current_user)
+        _gcal_resync(background, owner)
         return {"message": "Future occurrences deleted"}
 
     db.delete(db_item)
     db.commit()
-    _gcal_delete(background, current_user, "training", id)
+    _gcal_delete(background, owner, "training", id)
     return {"message": "Deleted"}
 
 
@@ -1581,9 +1673,9 @@ def _owned_session(db: Session, user: models.User, session_id: str, readable: bo
         raise HTTPException(status_code=404, detail="Session not found")
     return session
 
-def _require_owned_players(db: Session, user: models.User, player_ids: set) -> None:
+def _require_owned_players(db: Session, coach_id: str, player_ids: set) -> None:
     owned = db.query(func.count(models.Player.id)).filter(
-        models.Player.id.in_(player_ids), models.Player.coach_id == user.id,
+        models.Player.id.in_(player_ids), models.Player.coach_id == coach_id,
     ).scalar()
     if owned != len(player_ids):
         raise HTTPException(status_code=404, detail="Player not found")
@@ -1596,12 +1688,17 @@ def get_attendance(id: str, db: Session = Depends(database.get_db), current_user
 @app.put("/training_sessions/{id}/attendance", response_model=list[schemas.TrainingAttendance])
 def set_attendance(id: str, item: schemas.AttendanceUpdate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     """Replaces the session's whole attendance list."""
-    _owned_session(db, current_user, id)
+    session = db.query(models.TrainingSession).filter(
+        models.TrainingSession.id == id,
+        models.TrainingSession.team_id.in_(writable_team_ids(db, current_user, "training")),
+    ).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
     player_ids = {r.player_id for r in item.records}
     if len(player_ids) != len(item.records):
         raise HTTPException(status_code=400, detail="Each player can appear only once")
     if player_ids:
-        _require_owned_players(db, current_user, player_ids)
+        _require_owned_players(db, db.get(models.Team, session.team_id).coach_id, player_ids)
 
     db.query(models.TrainingAttendance).filter(models.TrainingAttendance.session_id == id).delete()
     for r in item.records:
@@ -1609,6 +1706,7 @@ def set_attendance(id: str, item: schemas.AttendanceUpdate, db: Session = Depend
             session_id=id, player_id=r.player_id, status=r.status,
             reason=r.reason if r.status == "absent" else None,
         ))
+    touch(session, current_user)
     db.commit()
     return db.query(models.TrainingAttendance).filter(models.TrainingAttendance.session_id == id).all()
 
@@ -1636,14 +1734,17 @@ def create_training_series(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    owner = current_user
     if item.team_id:
-        team = require_owned_team(db, current_user, item.team_id)
+        team = require_team_access(db, current_user, item.team_id, "training")
+        require_member_season(team, item.season_id, current_user)
+        owner = team_owner(db, team.id)
         item.selected_exercises = team_library.team_exercise_ids(db, team, item.selected_exercises, current_user.id)
     weekdays = item.weekdays if item.weekdays else ([item.day_of_week] if item.day_of_week is not None else [])
     start_date, end_date, days, dates = expand_series(item.frequency, weekdays, item.series_start_date, item.series_end_date, item.occurrences)
 
     series = models.TrainingSeries(
-        coach_id=current_user.id,
+        coach_id=owner.id,
         team_id=item.team_id,
         season_id=item.season_id,
         day_of_week=days[0],
@@ -1674,11 +1775,13 @@ def create_training_series(
             selected_exercises=item.selected_exercises,
             series_id=series.id,
             is_modified=False,
+            updated_by=current_user.id,
+            updated_at=models.utcnow(),
         ))
 
     db.commit()
     db.refresh(series)
-    _gcal_resync(background, current_user)
+    _gcal_resync(background, owner)
     return {"series": series, "occurrences_created": len(dates)}
 
 
@@ -1689,12 +1792,17 @@ def delete_training_series(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    series = db.query(models.TrainingSeries).filter(models.TrainingSeries.id == id, models.TrainingSeries.coach_id == current_user.id).first()
+    series = db.query(models.TrainingSeries).filter(
+        models.TrainingSeries.id == id,
+        or_(models.TrainingSeries.coach_id == current_user.id,
+            models.TrainingSeries.team_id.in_(writable_team_ids(db, current_user, "training"))),
+    ).first()
     if not series: raise HTTPException(status_code=404)
+    owner = db.get(models.User, series.coach_id) or current_user
     db.query(models.TrainingSession).filter(models.TrainingSession.series_id == id).delete()
     db.delete(series)
     db.commit()
-    _gcal_resync(background, current_user)
+    _gcal_resync(background, owner)
     return {"message": "Series deleted"}
 
 # ==========================
@@ -1804,6 +1912,7 @@ def get_players(team_id: Optional[str] = None, season_id: Optional[str] = None, 
         own = team.coach_id == current_user.id
         return [
             {**{f: getattr(p, f) for f in PLAYER_FIELDS}, "performance": team_perf,
+             "updated_by": p.updated_by, "updated_at": p.updated_at,
              "teams": p.teams if own else [t for t in p.teams if t.id == team_id]}
             for p, team_perf in results
         ]
@@ -1812,7 +1921,7 @@ def get_players(team_id: Optional[str] = None, season_id: Optional[str] = None, 
 
 @app.put("/players/{id}/performance")
 def update_performance(id: str, item: schemas.PerformanceUpdate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    require_owned_team(db, current_user, item.team_id)
+    require_team_access(db, current_user, item.team_id, "kader")
 
     assignment = db.query(models.TeamPlayer).filter(
         models.TeamPlayer.player_id == id,
@@ -1823,6 +1932,7 @@ def update_performance(id: str, item: schemas.PerformanceUpdate, db: Session = D
         raise HTTPException(status_code=404, detail="Assignment not found")
         
     assignment.performance = item.performance
+    touch(db.get(models.Player, id), current_user)
     db.commit()
     return {"message": "Performance updated"}
 
@@ -1833,8 +1943,23 @@ def create_player(item: schemas.PlayerCreate, db: Session = Depends(database.get
     data = item.dict(exclude={"team_id", "season_id"})
     if not data.get("id"):
         data.pop("id", None)
-    db_item = models.Player(**data, coach_id=current_user.id)
-    
+    # A co-coach with squad rights adds the player to the head coach's pool and the shared team.
+    shared = db.get(models.Team, item.team_id) if item.team_id else None
+    if shared is not None and (shared.coach_id == current_user.id or shared.id not in writable_team_ids(db, current_user, "kader")):
+        shared = None
+    if shared is not None:
+        require_member_season(shared, item.season_id, current_user)
+    db_item = models.Player(**data, coach_id=shared.coach_id if shared else current_user.id)
+    touch(db_item, current_user)
+
+    if shared is not None:
+        db.add(db_item)
+        db.commit()
+        db.refresh(db_item)
+        db.add(models.TeamPlayer(team_id=shared.id, player_id=db_item.id, season_id=item.season_id or shared.season_id))
+        db.commit()
+        return db_item
+
     if item.team_id:
         team = db.query(models.Team).filter(models.Team.id == item.team_id).first()
         if team:
@@ -1857,10 +1982,29 @@ def create_player(item: schemas.PlayerCreate, db: Session = Depends(database.get
     db.refresh(db_item)
     return db_item
 
+def _editable_player(db: Session, user: models.User, player_id: str) -> models.Player:
+    """The caller's own player, or one in a shared team where the caller may edit the squad."""
+    player = db.get(models.Player, player_id)
+    if player is not None and player.coach_id != user.id:
+        shared = (
+            db.query(models.TeamPlayer)
+            .join(models.Team, models.Team.id == models.TeamPlayer.team_id)
+            .filter(
+                models.TeamPlayer.player_id == player_id,
+                models.TeamPlayer.team_id.in_(writable_team_ids(db, user, "kader")),
+                models.Team.coach_id == player.coach_id,
+            )
+            .first()
+        )
+        if shared is None:
+            player = None
+    if player is None:
+        raise HTTPException(status_code=404, detail="Player not found")
+    return player
+
 @app.put("/players/{id}")
 def update_player(id: str, item: schemas.PlayerCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Player).filter(models.Player.id == id, models.Player.coach_id == current_user.id).first()
-    if not db_item: raise HTTPException(status_code=404)
+    db_item = _editable_player(db, current_user, id)
 
     # Explicit per-field assignment, matching the pattern used by the other
     # update endpoints. We deliberately do NOT touch `id`, `team_id`, or
@@ -1891,6 +2035,7 @@ def update_player(id: str, item: schemas.PlayerCreate, db: Session = Depends(dat
     db_item.home_club = item.home_club
     db_item.trial_rating = item.trial_rating
     db_item.trial_notes = item.trial_notes
+    touch(db_item, current_user)
 
     db.commit()
     db.refresh(db_item)
@@ -1937,11 +2082,19 @@ def assign_player_to_team(player_id: str, team_id: str, season_id: Optional[str]
 
 @app.delete("/players/{player_id}/teams/{team_id}")
 def remove_player_from_team(player_id: str, team_id: str, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_player = db.query(models.Player).filter(models.Player.id == player_id, models.Player.coach_id == current_user.id).first()
-    if not db_player: raise HTTPException(status_code=404, detail="Player not found")
-    
-    db_team = db.query(models.Team).filter(models.Team.id == team_id, models.Team.coach_id == current_user.id).first()
-    if not db_team: raise HTTPException(status_code=404, detail="Team not found")
+    team = db.get(models.Team, team_id)
+    if team is not None and team.coach_id != current_user.id:
+        # A co-coach with squad rights takes the head coach's player out of the shared team.
+        require_team_access(db, current_user, team_id, "kader")
+        require_member_season(team, season_id, current_user)
+        if not db.query(models.Player).filter(models.Player.id == player_id, models.Player.coach_id == team.coach_id).first():
+            raise HTTPException(status_code=404, detail="Player not found")
+    else:
+        db_player = db.query(models.Player).filter(models.Player.id == player_id, models.Player.coach_id == current_user.id).first()
+        if not db_player: raise HTTPException(status_code=404, detail="Player not found")
+
+        db_team = db.query(models.Team).filter(models.Team.id == team_id, models.Team.coach_id == current_user.id).first()
+        if not db_team: raise HTTPException(status_code=404, detail="Team not found")
     
     target_season = season_id or DEFAULT_SEASON_ID
     
@@ -1962,8 +2115,11 @@ def remove_player_from_team(player_id: str, team_id: str, season_id: Optional[st
 # ==========================
 @app.post("/matches", response_model=schemas.Match)
 def create_match(item: schemas.MatchCreate, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    owner = current_user
     if item.team_id:
-        require_owned_team(db, current_user, item.team_id)
+        team = require_team_access(db, current_user, item.team_id, "matches")
+        require_member_season(team, item.season_id, current_user)
+        owner = team_owner(db, team.id)
     date_obj = parse_iso_date(item.date)
 
     db_item = models.Match(
@@ -1978,10 +2134,11 @@ def create_match(item: schemas.MatchCreate, background: BackgroundTasks, db: Ses
         team_id=item.team_id,
         season_id=item.season_id
     )
+    touch(db_item, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
-    _gcal_push(background, current_user, "match", db_item.id)
+    _gcal_push(background, owner, "match", db_item.id)
     return db_item
 
 @app.get("/matches")
@@ -2020,19 +2177,20 @@ def get_latest_match(team_id: Optional[str] = None, season_id: Optional[str] = N
 
 @app.delete("/matches/{match_id}")
 def delete_match(match_id: str, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(owned_team_ids(db, current_user))).first()
+    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches"))).first()
     if not db_match:
         raise HTTPException(status_code=404, detail="Match not found")
+    owner = team_owner(db, db_match.team_id) or current_user
     # ORM-level delete so the Match.events cascade also removes recorded
     # goals/assists — a bulk query delete would trip over the FK instead.
     db.delete(db_match)
     db.commit()
-    _gcal_delete(background, current_user, "match", match_id)
+    _gcal_delete(background, owner, "match", match_id)
     return {"message": "Deleted"}
 
 @app.put("/matches/{match_id}")
 def update_match(match_id: str, item: schemas.MatchCreate, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(owned_team_ids(db, current_user))).first()
+    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches"))).first()
     if not db_match:
         raise HTTPException(status_code=404, detail="Match not found")
     _require_unlocked(db_match)
@@ -2048,21 +2206,23 @@ def update_match(match_id: str, item: schemas.MatchCreate, background: Backgroun
     db_match.bench = item.bench
     if item.duration is not None:
         db_match.duration = item.duration
+    touch(db_match, current_user)
 
     db.commit()
     db.refresh(db_match)
-    _gcal_push(background, current_user, "match", db_match.id)
+    _gcal_push(background, team_owner(db, db_match.team_id) or current_user, "match", db_match.id)
     return db_match
 
 # --- Match stats, events and ratings ---
 @app.put("/matches/{id}/stats")
 def update_match_stats(id: str, stats: schemas.MatchStatsUpdate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_item = db.query(models.Match).filter(models.Match.id == id, models.Match.team_id.in_(owned_team_ids(db, current_user))).first()
+    db_item = db.query(models.Match).filter(models.Match.id == id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches"))).first()
     if not db_item: raise HTTPException(status_code=404)
     _require_unlocked(db_item)
     db_item.goals_for = stats.goals_for
     db_item.goals_against = stats.goals_against
     db_item.notes = stats.notes
+    touch(db_item, current_user)
     db.commit()
     return db_item
 
@@ -2074,17 +2234,18 @@ def get_match_events(match_id: str, db: Session = Depends(database.get_db), curr
 
 @app.post("/matches/{match_id}/events", response_model=schemas.MatchEvent)
 def create_match_event(match_id: str, event: schemas.MatchEventCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(owned_team_ids(db, current_user))).first()
+    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches"))).first()
     if not db_match: raise HTTPException(status_code=404, detail="Match not found")
     _require_unlocked(db_match)
 
-    db_player = db.query(models.Player).filter(models.Player.id == event.player_id, models.Player.coach_id == current_user.id).first()
+    db_player = db.query(models.Player).filter(models.Player.id == event.player_id, models.Player.coach_id == db.get(models.Team, db_match.team_id).coach_id).first()
     if not db_player: raise HTTPException(status_code=404, detail="Player not found")
 
     db_event = models.MatchEvent(
         **event.model_dump(),
         match_id=match_id
     )
+    touch(db_match, current_user)
     db.add(db_event)
     db.commit()
     db.refresh(db_event)
@@ -2095,11 +2256,13 @@ def delete_match_event(id: str, db: Session = Depends(database.get_db), current_
     db_event = (
         db.query(models.MatchEvent)
         .join(models.Match, models.MatchEvent.match_id == models.Match.id)
-        .filter(models.MatchEvent.id == id, models.Match.team_id.in_(owned_team_ids(db, current_user)))
+        .filter(models.MatchEvent.id == id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches")))
         .first()
     )
     if not db_event: raise HTTPException(status_code=404)
-    _require_unlocked(db.get(models.Match, db_event.match_id))
+    match = db.get(models.Match, db_event.match_id)
+    _require_unlocked(match)
+    touch(match, current_user)
     db.delete(db_event)
     db.commit()
     return {"message": "Deleted"}
@@ -2112,10 +2275,10 @@ def get_match_ratings(match_id: str, db: Session = Depends(database.get_db), cur
 
 @app.put("/matches/{match_id}/ratings/{player_id}", response_model=schemas.MatchRating)
 def set_match_rating(match_id: str, player_id: str, item: schemas.MatchRatingUpdate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(owned_team_ids(db, current_user))).first()
+    db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches"))).first()
     if not db_match: raise HTTPException(status_code=404, detail="Match not found")
     _require_unlocked(db_match)
-    db_player = db.query(models.Player).filter(models.Player.id == player_id, models.Player.coach_id == current_user.id).first()
+    db_player = db.query(models.Player).filter(models.Player.id == player_id, models.Player.coach_id == db.get(models.Team, db_match.team_id).coach_id).first()
     if not db_player: raise HTTPException(status_code=404, detail="Player not found")
 
     db_item = db.query(models.MatchRating).filter(models.MatchRating.match_id == match_id, models.MatchRating.player_id == player_id).first()
@@ -2124,6 +2287,7 @@ def set_match_rating(match_id: str, player_id: str, item: schemas.MatchRatingUpd
     else:
         db_item = models.MatchRating(match_id=match_id, player_id=player_id, rating=item.rating)
         db.add(db_item)
+    touch(db_match, current_user)
     db.commit()
     db.refresh(db_item)
     return db_item
@@ -2136,12 +2300,14 @@ def delete_match_rating(match_id: str, player_id: str, db: Session = Depends(dat
         .filter(
             models.MatchRating.match_id == match_id,
             models.MatchRating.player_id == player_id,
-            models.Match.team_id.in_(owned_team_ids(db, current_user)),
+            models.Match.team_id.in_(writable_team_ids(db, current_user, "matches")),
         )
         .first()
     )
     if not db_item: raise HTTPException(status_code=404)
-    _require_unlocked(db.get(models.Match, match_id))
+    match = db.get(models.Match, match_id)
+    _require_unlocked(match)
+    touch(match, current_user)
     db.delete(db_item)
     db.commit()
     return {"message": "Deleted"}
@@ -2153,14 +2319,15 @@ def _require_unlocked(match: models.Match):
 
 @app.put("/matches/{match_id}/lock", response_model=schemas.Match)
 def set_match_lock(match_id: str, item: schemas.MatchLockUpdate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    match = _owned_match(db, current_user, match_id)
+    match = _owned_match(db, current_user, match_id, area="matches")
     match.locked = item.locked
+    touch(match, current_user)
     db.commit()
     db.refresh(match)
     return match
 
-def _owned_match(db: Session, user: models.User, match_id: str, readable: bool = False) -> models.Match:
-    team_ids = readable_team_ids(db, user) if readable else owned_team_ids(db, user)
+def _owned_match(db: Session, user: models.User, match_id: str, readable: bool = False, area: Optional[str] = None) -> models.Match:
+    team_ids = readable_team_ids(db, user) if readable else writable_team_ids(db, user, area) if area else owned_team_ids(db, user)
     match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(team_ids)).first()
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
@@ -2178,14 +2345,15 @@ def get_substitutions(match_id: str, db: Session = Depends(database.get_db), cur
 
 @app.post("/matches/{match_id}/substitutions", response_model=schemas.MatchSubstitution)
 def add_substitution(match_id: str, item: schemas.MatchSubstitutionCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
-    match = _owned_match(db, current_user, match_id)
+    match = _owned_match(db, current_user, match_id, area="matches")
     _require_unlocked(match)
     if item.player_in_id == item.player_out_id:
         raise HTTPException(status_code=400, detail="A player cannot replace themselves")
     if item.minute > (match.duration or DEFAULT_MATCH_MINUTES):
         raise HTTPException(status_code=400, detail="Minute is after the end of the match")
-    _require_owned_players(db, current_user, {item.player_in_id} | ({item.player_out_id} if item.player_out_id else set()))
+    _require_owned_players(db, db.get(models.Team, match.team_id).coach_id, {item.player_in_id} | ({item.player_out_id} if item.player_out_id else set()))
     db_item = models.MatchSubstitution(match_id=match_id, **item.model_dump())
+    touch(match, current_user)
     db.add(db_item)
     db.commit()
     db.refresh(db_item)
@@ -2196,11 +2364,13 @@ def delete_substitution(id: str, db: Session = Depends(database.get_db), current
     db_item = (
         db.query(models.MatchSubstitution)
         .join(models.Match, models.MatchSubstitution.match_id == models.Match.id)
-        .filter(models.MatchSubstitution.id == id, models.Match.team_id.in_(owned_team_ids(db, current_user)))
+        .filter(models.MatchSubstitution.id == id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches")))
         .first()
     )
     if not db_item: raise HTTPException(status_code=404)
-    _require_unlocked(db.get(models.Match, db_item.match_id))
+    match = db.get(models.Match, db_item.match_id)
+    _require_unlocked(match)
+    touch(match, current_user)
     db.delete(db_item)
     db.commit()
     return {"message": "Deleted"}
