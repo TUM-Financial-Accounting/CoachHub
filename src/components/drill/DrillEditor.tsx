@@ -5,15 +5,16 @@ import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { DrillCanvas, ARROW_STYLE } from './DrillCanvas';
 import {
-  CANVAS_W, CANVAS_H, DRILL_PALETTE, DRILL_COLOR_KEYS, DrillColor, DrillDrawing, DrillElement,
+  CANVAS_W, CANVAS_H, DRILL_PALETTE, DRILL_COLOR_KEYS, COACH_FILL, DrillColor, DrillDrawing, DrillElement,
   DrillBackground, ArrowKind, Rotation, clampPoint, emptyDrawing, nextElementId, parseDrawing, serializeDrawing,
 } from '../../lib/drillDrawing';
 
 type Tool = 'select' | 'cone' | 'player' | 'coach' | 'figure' | 'pole' | 'ball' | 'zone' | 'goal' | 'miniGoal' | 'text' | ArrowKind;
 
+// Same grouping and order as the coaches' printed legend.
 const TOOL_GROUPS: { labelKey: string; tools: Tool[] }[] = [
-  { labelKey: 'drill.groupMaterial', tools: ['cone', 'ball', 'pole', 'zone', 'goal', 'miniGoal'] },
-  { labelKey: 'drill.groupPlayers', tools: ['player', 'coach', 'figure'] },
+  { labelKey: 'drill.groupPlayers', tools: ['player', 'coach'] },
+  { labelKey: 'drill.groupMaterial', tools: ['ball', 'figure', 'pole', 'cone', 'zone', 'goal', 'miniGoal'] },
   { labelKey: 'drill.groupPaths', tools: ['run', 'dribble', 'pass', 'shot'] },
 ];
 
@@ -49,14 +50,14 @@ function ToolIcon({ tool, color }: { tool: Tool; color: DrillColor }) {
   }
   return (
     <svg viewBox="0 0 20 20" width="18" height="18">
-      {tool === 'cone' && <path d="M10 3 L4 16 H16 Z" fill={c} stroke={ink} strokeWidth="1" strokeLinejoin="round" />}
-      {tool === 'ball' && <circle cx="10" cy="10" r="4.5" fill={c} stroke={ink} strokeWidth="1" />}
+      {tool === 'cone' && <circle cx="10" cy="10" r="4" fill={c} stroke={ink} strokeWidth="1" />}
+      {tool === 'ball' && <circle cx="10" cy="10" r="4.5" fill={c} stroke={ink} strokeWidth="1.8" />}
       {tool === 'pole' && <rect x="8" y="2" width="4" height="16" rx="2" fill={c} stroke={ink} strokeWidth="0.8" />}
       {tool === 'zone' && <rect x="2" y="4" width="16" height="12" fill={c} fillOpacity="0.15" stroke={c} strokeWidth="1.5" />}
       {tool === 'goal' && <path d="M2 16 V5 H18 V16" fill="none" stroke="#2B6CB0" strokeWidth="2" />}
       {tool === 'miniGoal' && <path d="M5 15 V8 H15 V15" fill="none" stroke="#2B6CB0" strokeWidth="1.8" />}
-      {tool === 'player' && <circle cx="10" cy="10" r="6" fill={c} stroke={ink} strokeWidth="1" />}
-      {tool === 'coach' && (<><circle cx="10" cy="10" r="7" fill="#fff" stroke={ink} strokeWidth="1.2" /><text x="10" y="13.5" textAnchor="middle" fontSize="9" fontWeight="700" fill={ink} fontFamily="sans-serif">C</text></>)}
+      {tool === 'player' && <path d="M10 2.5 L2.5 16.5 H17.5 Z" fill={c} stroke={ink} strokeWidth="1" strokeLinejoin="round" />}
+      {tool === 'coach' && (<><circle cx="10" cy="10" r="7" fill={COACH_FILL} stroke={ink} strokeWidth="1.2" /><text x="10" y="13.5" textAnchor="middle" fontSize="9" fontWeight="700" fill={ink} fontFamily="sans-serif">C</text></>)}
       {tool === 'figure' && (<g stroke={ink} strokeWidth="0.9" strokeLinecap="round"><circle cx="10" cy="4.5" r="2.5" fill={c} /><rect x="7" y="7.5" width="6" height="6" fill={c} /><path d="M7 8.5 L4 12 M13 8.5 L16 12 M8.5 13.5 V18 M11.5 13.5 V18" fill="none" /></g>)}
     </svg>
   );

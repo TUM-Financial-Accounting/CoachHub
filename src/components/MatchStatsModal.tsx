@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
+import { RequiredMark } from './ui/RequiredMark';
 import { Save, Trophy, Users, Plus, Trash2, MessageSquare } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from './ui/Modal';
@@ -18,6 +19,7 @@ interface MatchStatsModalProps {
 
 export function MatchStatsModal({ isOpen, onClose, match, players, onSuccess }: MatchStatsModalProps) {
   const { t } = useTranslation();
+  const playerFieldId = useId();
   const [goalsFor, setGoalsFor] = useState(match.goalsFor || 0);
   const [goalsAgainst, setGoalsAgainst] = useState(match.goalsAgainst || 0);
   const [notes, setNotes] = useState(match.notes || '');
@@ -139,9 +141,14 @@ export function MatchStatsModal({ isOpen, onClose, match, players, onSuccess }: 
           </div>
 
           <div className="bg-surface border border-border rounded-xl p-4 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
               <div className="md:col-span-2">
+                <label htmlFor={playerFieldId} className="block text-[11px] font-bold text-muted uppercase tracking-widest mb-2">
+                  {t('team.playerCol')}<RequiredMark />
+                </label>
                 <select
+                  id={playerFieldId}
+                  required
                   value={selectedPlayerId}
                   onChange={(e) => setSelectedPlayerId(e.target.value)}
                   className="w-full bg-surface-raised border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none"

@@ -51,9 +51,11 @@ export default function RecurrenceFields({ value, onChange, startDate }: Recurre
               ))}
             </div>
             {value.endType === 'date' ? (
-              <DatePicker value={value.until} onChange={until => onChange({ ...value, until })} />
+              <DatePicker required label={t('recurrence.until')} value={value.until} onChange={until => onChange({ ...value, until })} />
             ) : (
               <Input
+                required
+                label={t('recurrence.occurrenceCount')}
                 type="number"
                 min={1}
                 max={MAX_OCCURRENCES}

@@ -37,6 +37,8 @@ def _ensure_columns():
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS home_club VARCHAR",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS trial_rating INTEGER DEFAULT 0",
         "ALTER TABLE players ADD COLUMN IF NOT EXISTS trial_notes TEXT",
+        "ALTER TABLE players ADD COLUMN IF NOT EXISTS image_position_x INTEGER",
+        "ALTER TABLE players ADD COLUMN IF NOT EXISTS image_position_y INTEGER",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR NOT NULL DEFAULT 'coach'",
         "ALTER TABLE exercises ADD COLUMN IF NOT EXISTS drawing TEXT",
         "ALTER TABLE training_series ADD COLUMN IF NOT EXISTS frequency VARCHAR DEFAULT 'weekly'",
@@ -2021,7 +2023,12 @@ def update_player(id: str, item: schemas.PlayerCreate, db: Session = Depends(dat
     db_item.jersey_number = item.jersey_number
     db_item.status = item.status
     db_item.player_phone = item.player_phone
+    image_changed = db_item.image_url != item.image_url
     db_item.image_url = item.image_url
+    if image_changed or "image_position_x" in item.model_fields_set:
+        db_item.image_position_x = item.image_position_x
+    if image_changed or "image_position_y" in item.model_fields_set:
+        db_item.image_position_y = item.image_position_y
     db_item.height = item.height
     db_item.weight = item.weight
     db_item.clothing_size = item.clothing_size
@@ -2421,6 +2428,8 @@ def get_top_performers(team_id: str, season_id: Optional[str] = None, db: Sessio
             "first_name": player.first_name,
             "last_name": player.last_name,
             "image_url": player.image_url,
+            "image_position_x": player.image_position_x,
+            "image_position_y": player.image_position_y,
             "goals": stats[player.id]["goals"],
             "assists": stats[player.id]["assists"],
         }

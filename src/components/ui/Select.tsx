@@ -1,8 +1,9 @@
-import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useId } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../../lib/utils";
 import { ChevronDown, Check } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { RequiredMark } from "./RequiredMark";
 
 import { SelectProps } from "../../types/ui";
 
@@ -11,7 +12,9 @@ const MENU_GAP = 8;
 
 interface MenuPosition { left: number; width: number; top?: number; bottom?: number }
 
-export function Select({ label, error, options, value, onChange, className, placeholder = "Select..." }: SelectProps) {
+export function Select({ label, required, error, options, value, onChange, className, placeholder = "Select..." }: SelectProps) {
+  const id = useId();
+  const requiredId = required && label ? `${id}-required` : undefined;
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -55,15 +58,17 @@ export function Select({ label, error, options, value, onChange, className, plac
   return (
     <div className="space-y-2 w-full" ref={containerRef}>
       {label && (
-        <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
-          {label}
-        </label>
+        <span className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
+          <span id={`${id}-label`}>{label}</span>{required && <RequiredMark descriptionId={requiredId} />}
+        </span>
       )}
       <div className="relative">
         {/* The Trigger Button */}
         <button
           ref={triggerRef}
           type="button"
+          aria-labelledby={label ? `${id}-label ${id}-value` : undefined}
+          aria-describedby={requiredId}
           onClick={() => setIsOpen(!isOpen)}
           title={selectedLabel || placeholder}
           className={cn(
@@ -76,7 +81,7 @@ export function Select({ label, error, options, value, onChange, className, plac
           )}
         >
           {/* One line, so a long option does not make this select taller than its neighbours */}
-          <span className={cn("truncate min-w-0", !selectedLabel && "text-muted/60")}>
+          <span id={`${id}-value`} className={cn("truncate min-w-0", !selectedLabel && "text-muted/60")}>
             {selectedLabel || placeholder}
           </span>
           <ChevronDown

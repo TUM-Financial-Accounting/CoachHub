@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import { Clock, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { TimePickerProps } from "../../types/ui";
 import { parseFlexibleTime } from "../../lib/dateParse";
+import { RequiredMark } from './RequiredMark';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 // 5-minute steps for fast picking. The input still accepts any minute
@@ -143,8 +144,9 @@ function Wheel({ items, selectedValue, onSelect, label }: WheelProps) {
   );
 }
 
-export function TimePicker({ value, onChange, label }: TimePickerProps) {
+export function TimePicker({ value, onChange, label, required }: TimePickerProps) {
   const { t } = useTranslation();
+  const inputId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<string>(value || '');
   const [draftInvalid, setDraftInvalid] = useState(false);
@@ -225,8 +227,8 @@ export function TimePicker({ value, onChange, label }: TimePickerProps) {
   return (
     <div className="relative space-y-2" ref={containerRef}>
       {label && (
-        <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
-          {label}
+        <label htmlFor={inputId} className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
+          {label}{required && <RequiredMark />}
         </label>
       )}
 
@@ -240,6 +242,8 @@ export function TimePicker({ value, onChange, label }: TimePickerProps) {
           }`}
       >
         <input
+          id={inputId}
+          required={required}
           ref={inputRef}
           type="text"
           inputMode="numeric"

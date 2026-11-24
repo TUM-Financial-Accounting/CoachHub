@@ -54,6 +54,8 @@ class PlayerCreate(BaseModel):
     season_id: Optional[str] = None
     player_phone: Optional[str] = ""
     image_url: Optional[str] = ""
+    image_position_x: Optional[int] = Field(default=None, ge=0, le=100)
+    image_position_y: Optional[int] = Field(default=None, ge=0, le=100)
     height: int = 0
     weight: float = 0
     clothing_size: Optional[str] = ""

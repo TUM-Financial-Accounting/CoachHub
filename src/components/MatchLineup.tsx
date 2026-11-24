@@ -847,8 +847,8 @@ useEffect(() => {
       <Modal isOpen={showCreateMatchModal} onClose={() => setShowCreateMatchModal(false)} title={isEditingMatch ? t('matches.editMatch') : t('matches.newMatch')} maxWidth="max-w-md"
         footer={<div className="flex gap-3"><Button variant="ghost" onClick={() => setShowCreateMatchModal(false)} className="flex-1">{t('common.cancel')}</Button><Button onClick={handleSaveMatch} className="flex-1">{isEditingMatch ? t('common.save') : t('matches.createMatch')}</Button></div>}>
         <div className="space-y-4">
-            <Input label={t('matches.opponent')} value={matchForm.opponent} onChange={e => setMatchForm({...matchForm, opponent: e.target.value})} placeholder={t('matches.opponentPlaceholder')} />
-            <DatePicker label={t('matches.matchDate')} value={matchForm.date} onChange={date => setMatchForm({...matchForm, date})} />
+            <Input required label={t('matches.opponent')} value={matchForm.opponent} onChange={e => setMatchForm({...matchForm, opponent: e.target.value})} placeholder={t('matches.opponentPlaceholder')} />
+            <DatePicker required label={t('matches.matchDate')} value={matchForm.date} onChange={date => setMatchForm({...matchForm, date})} />
             <div className="grid grid-cols-2 gap-4">
                 <TimePicker label={t('matches.kickoffTime')} value={matchForm.time} onChange={time => setMatchForm({...matchForm, time})} />
                 <Input label={t('matches.location')} value={matchForm.location} onChange={e => setMatchForm({...matchForm, location: e.target.value})} placeholder={t('matches.locationPlaceholder')} />

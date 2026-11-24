@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, Edit2, Plus, Trash2, UserCog, Camera, Shield, Hash, Ruler, Weight, User, TrendingUp, Users, ChevronUp, ChevronDown, ChevronsUpDown, Check, Star, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -15,6 +15,7 @@ import { uploadFile } from "../lib/uploadFile";
 import { PlayerRowSkeleton } from "./ui/Skeleton";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import PlayerSlideOver from "./PlayerSlideOver";
+import { CENTER_PHOTO_POSITION, PlayerPhotoImage } from './PlayerPhotoImage';
 import TeamMembersModal from "./TeamMembersModal";
 import { Player, Team } from '../types/models';
 import { Page } from '../types/ui';
@@ -35,7 +36,8 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
     const [searchQuery, setSearchQuery] = useState('');
     const [showPlayerModal, setShowPlayerModal] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
-    const [imagePreview, setImagePreview] = useState<string>('');
+    const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+    const photoUploadVersion = useRef(0);
     const [computedAttendance, setComputedAttendance] = useState<Record<string, number>>({});
     const [editingPerf, setEditingPerf] = useState<string | null>(null);
     const [perfDraft, setPerfDraft] = useState<number>(0);
@@ -106,7 +108,14 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
     }, [activeTeam, viewMode, activeSeason]);
 
     // --- Handlers ---
+    const closePlayerModal = () => {
+        photoUploadVersion.current += 1;
+        setIsUploadingPhoto(false);
+        setShowPlayerModal(false);
+    };
+
     const handleSave = async () => {
+        if (isUploadingPhoto) return;
         if (!formData.firstName || !formData.lastName) {
             toast.error(t('team.nameRequired'));
             return;
@@ -148,7 +157,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
         } else {
             setPlayers(prev => [...prev, optimisticPlayer]);
         }
-        setShowPlayerModal(false);
+        closePlayerModal();
 
         try {
             if (isEditMode) {
@@ -169,7 +178,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
         try {
             await handleAssignToTeam(duplicatePlayer.id);
             setDuplicatePlayer(null);
-            setShowPlayerModal(false);
+            closePlayerModal();
             // No need for a separate toast here if handleAssignToTeam already shows one,
             // but we MUST refresh because the player was likely not in the current squad list.
             refreshData(); 
@@ -189,7 +198,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
         };
         const playersBefore = players;
         setPlayers(prev => [...prev, optimisticPlayer]);
-        setShowPlayerModal(false);
+        closePlayerModal();
         try {
             await PlayerService.create({ ...formData, id: finalId }, formData.isTrial ? undefined : activeTeam?.id, activeSeason?.id);
             toast.success(t('team.newPlayerCreated'));
@@ -316,22 +325,27 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
         if (!file) return;
         // Reset so picking the same file again re-triggers onChange.
         e.target.value = '';
-        // Show a local preview immediately while the upload runs
-        const localPreview = URL.createObjectURL(file);
-        setImagePreview(localPreview);
+        const version = ++photoUploadVersion.current;
+        setIsUploadingPhoto(true);
         try {
             const url = await uploadFile(file);
-            setImagePreview(url);
-            setFormData(prev => ({ ...prev, imageUrl: url }));
+            if (version === photoUploadVersion.current) {
+                setFormData(prev => ({
+                    ...prev,
+                    imageUrl: url,
+                    imagePositionX: undefined,
+                    imagePositionY: undefined,
+                }));
+            }
         } catch {
-            toast.error(t('team.imageUploadFailed'));
-            setImagePreview('');
+            if (version === photoUploadVersion.current) toast.error(t('team.imageUploadFailed'));
+        } finally {
+            if (version === photoUploadVersion.current) setIsUploadingPhoto(false);
         }
     };
 
     const openCreate = () => {
         setEditingId(null);
-        setImagePreview('');
         // Creating from the trial tab pre-selects the trial flag.
         setFormData({ ...emptyPlayer(), isTrial: viewMode === 'trial' });
         setWeightInput('');
@@ -342,7 +356,6 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
         setEditingId(player.id);
         setFormData(player);
         setWeightInput(player.weight ? String(player.weight) : '');
-        setImagePreview(player.imageUrl);
         setShowPlayerModal(true);
     };
 
@@ -502,7 +515,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                             >
                                                 <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 p-[2px] shadow-lg shadow-blue-500/20 flex-shrink-0">
                                                     <div className="w-full h-full rounded-full bg-surface flex items-center justify-center overflow-hidden">
-                                                        {player.imageUrl ? <img src={player.imageUrl} className="w-full h-full object-cover" /> : <span className="font-bold text-blue-500">{player.firstName[0]}</span>}
+                                                        {player.imageUrl ? <PlayerPhotoImage photo={player} /> : <span className="font-bold text-blue-500">{player.firstName[0]}</span>}
                                                     </div>
                                                 </div>
                                                 <p className="font-semibold text-foreground group-hover/name:text-blue-500 transition-colors">{player.firstName}</p>
@@ -617,31 +630,55 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
 
             <Modal
                 isOpen={showPlayerModal}
-                onClose={() => setShowPlayerModal(false)}
+                onClose={closePlayerModal}
                 title={editingId ? t('team.editProfile') : t('team.newSigning')}
                 icon={<User size={20} />}
                 footer={
                     <div className="flex gap-3 w-full">
                         {editingId && isOwner && (
-                            <Button variant="danger" onClick={() => { setShowPlayerModal(false); setConfirmDeleteId(editingId); }} className="flex-1">{t('team.deleteProfile')}</Button>
+                            <Button variant="danger" onClick={() => { closePlayerModal(); setConfirmDeleteId(editingId); }} className="flex-1">{t('team.deleteProfile')}</Button>
                         )}
-                        <Button variant="ghost" onClick={() => setShowPlayerModal(false)} className="flex-1">{t('common.cancel')}</Button>
-                        <Button onClick={handleSave} className="flex-1 bg-primary">{editingId ? t('team.saveChanges') : t('team.createProfile')}</Button>
+                        <Button variant="ghost" onClick={closePlayerModal} className="flex-1">{t('common.cancel')}</Button>
+                        <Button onClick={handleSave} disabled={isUploadingPhoto} className="flex-1 bg-primary">{editingId ? t('team.saveChanges') : t('team.createProfile')}</Button>
                     </div>
                 }
             >
                 <div className="space-y-8">
                     <div className="flex flex-col items-center py-4">
-                        <div className="relative group cursor-pointer">
+                        <div className="relative group">
                             <div className="absolute inset-0 bg-blue-500 rounded-full blur-xl opacity-20 group-hover:opacity-40 transition-opacity" />
                             <div className="relative w-32 h-32 rounded-full bg-surface-hover border-4 border-border shadow-2xl flex items-center justify-center overflow-hidden group-hover:border-blue-500/50 transition-colors">
-                                {imagePreview ? <img src={imagePreview} className="w-full h-full object-cover" /> : <Camera className="text-muted/60 w-12 h-12" />}
+                                {formData.imageUrl ? <PlayerPhotoImage photo={formData} alt={t('team.photoPreview')} /> : <Camera className="text-muted/60 w-12 h-12" />}
                             </div>
-                            <label className="absolute bottom-1 right-1 p-2.5 bg-primary rounded-full text-white hover:bg-primary-hover cursor-pointer shadow-lg shadow-primary/50 border-4 border-surface transition-transform hover:scale-110">
-                                <Camera size={16} />
-                                <input type="file" className="hidden" accept="image/*" onChange={handleImageUpload} />
+                            <label className="absolute -bottom-1 -right-1 p-2.5 bg-primary rounded-full text-white hover:bg-primary-hover cursor-pointer shadow-lg shadow-primary/50 border-4 border-surface focus-within:ring-2 focus-within:ring-primary transition-transform hover:scale-110">
+                                <Camera size={16} aria-hidden="true" />
+                                <input type="file" className="sr-only" aria-label={t('team.choosePhoto')} accept="image/*" disabled={isUploadingPhoto} onChange={handleImageUpload} />
                             </label>
                         </div>
+                        {isUploadingPhoto && <p role="status" className="mt-4 text-xs text-muted">{t('feedback.uploading')}</p>}
+                        {formData.imageUrl && !isUploadingPhoto && (
+                            <fieldset className="mt-5 w-full max-w-xs rounded-xl border border-border px-4 pb-3 pt-2">
+                                <legend className="px-2 text-xs font-semibold text-foreground">{t('team.photoPosition')}</legend>
+                                <div className="grid grid-cols-2 gap-4">
+                                    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
+                                        {t('team.photoHorizontal')}
+                                        <input type="range" min={0} max={100} value={formData.imagePositionX ?? CENTER_PHOTO_POSITION}
+                                            onChange={e => setFormData({ ...formData, imagePositionX: e.currentTarget.valueAsNumber })}
+                                            className="h-6 w-full accent-primary" />
+                                    </label>
+                                    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
+                                        {t('team.photoVertical')}
+                                        <input type="range" min={0} max={100} value={formData.imagePositionY ?? CENTER_PHOTO_POSITION}
+                                            onChange={e => setFormData({ ...formData, imagePositionY: e.currentTarget.valueAsNumber })}
+                                            className="h-6 w-full accent-primary" />
+                                    </label>
+                                </div>
+                                <button type="button" className="mt-2 text-xs text-primary hover:underline"
+                                    onClick={() => setFormData({ ...formData, imagePositionX: CENTER_PHOTO_POSITION, imagePositionY: CENTER_PHOTO_POSITION })}>
+                                    {t('team.centerPhoto')}
+                                </button>
+                            </fieldset>
+                        )}
                     </div>
 
                     <div className="space-y-8">
@@ -650,8 +687,8 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                                 <span className="w-6 h-[2px] bg-blue-500/50 rounded-full"></span>{t('team.identityPosition')}<span className="flex-1 h-[1px] bg-gradient-to-r from-blue-500/20 to-transparent"></span>
                             </h4>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <Input label={t('team.firstName')} value={formData.firstName} onChange={e => setFormData({ ...formData, firstName: e.target.value.replace(/[^a-zA-ZÀ-ÿ\s'-]/g, '') })} placeholder={t('team.firstNamePlaceholder')} />
-                                <Input label={t('team.lastName')} value={formData.lastName} onChange={e => setFormData({ ...formData, lastName: e.target.value.replace(/[^a-zA-ZÀ-ÿ\s'-]/g, '') })} placeholder={t('team.lastNamePlaceholder')} />
+                                <Input required label={t('team.firstName')} value={formData.firstName} onChange={e => setFormData({ ...formData, firstName: e.target.value.replace(/[^a-zA-ZÀ-ÿ\s'-]/g, '') })} placeholder={t('team.firstNamePlaceholder')} />
+                                <Input required label={t('team.lastName')} value={formData.lastName} onChange={e => setFormData({ ...formData, lastName: e.target.value.replace(/[^a-zA-ZÀ-ÿ\s'-]/g, '') })} placeholder={t('team.lastNamePlaceholder')} />
                                 <DatePicker label={t('team.dateOfBirth')} value={formData.dateOfBirth} onChange={date => setFormData({ ...formData, dateOfBirth: date })} />
                                 <Select label={t('common.position')} value={formData.position} onChange={(value) => setFormData({ ...formData, position: value as string })} options={PLAYER_POSITIONS.map(p => ({ label: t(`positions.${p}`), value: p }))} />
                                 <Input label={t('team.jerseyNumberLabel')} type="text" inputMode="numeric" icon={<Hash size={14} />} value={formData.jerseyNumber || ''} onChange={e => { const raw = e.target.value.replace(/\D/g, ''); const v = raw === '' ? 0 : Math.min(99, parseInt(raw)); setFormData({ ...formData, jerseyNumber: v }); }} className="font-mono font-bold" />
@@ -757,7 +794,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                 <div className="space-y-4">
                     <div className="flex items-center gap-4 p-4 bg-surface-hover border border-border rounded-2xl mb-4">
                         <div className="w-12 h-12 rounded-full overflow-hidden bg-surface flex items-center justify-center">
-                            {assignmentPlayer?.imageUrl ? <img src={assignmentPlayer.imageUrl} className="w-full h-full object-cover" /> : <User className="text-muted/60" size={24} />}
+                            {assignmentPlayer?.imageUrl ? <PlayerPhotoImage photo={assignmentPlayer} /> : <User className="text-muted/60" size={24} />}
                         </div>
                         <div>
                             <p className="font-bold text-foreground text-lg">{assignmentPlayer?.firstName} {assignmentPlayer?.lastName}</p>
@@ -839,7 +876,7 @@ export default function TeamManagement({ onNavigate }: { onNavigate: (page: Page
                     
                     <div className="p-4 bg-surface-hover border border-border rounded-2xl flex items-center gap-4">
                         <div className="w-14 h-14 rounded-full bg-surface border-2 border-indigo-500/30 flex items-center justify-center overflow-hidden">
-                            {duplicatePlayer?.imageUrl ? <img src={duplicatePlayer.imageUrl} className="w-full h-full object-cover" /> : <User className="text-muted/60" size={28} />}
+                            {duplicatePlayer?.imageUrl ? <PlayerPhotoImage photo={duplicatePlayer} /> : <User className="text-muted/60" size={28} />}
                         </div>
                         <div>
                             <p className="font-bold text-foreground">{duplicatePlayer?.firstName} {duplicatePlayer?.lastName}</p>

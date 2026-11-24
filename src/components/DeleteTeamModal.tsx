@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
+import { RequiredMark } from './ui/RequiredMark';
 import { Team } from '../types/models';
 import { TeamService } from '../services';
 import { useTeam } from '../contexts/TeamContext';
@@ -22,6 +23,7 @@ interface DeleteTeamModalProps {
  */
 export default function DeleteTeamModal({ team, onClose }: DeleteTeamModalProps) {
   const { t } = useTranslation();
+  const confirmationId = useId();
   const { refreshTeams } = useTeam();
   const [confirmText, setConfirmText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -68,8 +70,10 @@ export default function DeleteTeamModal({ team, onClose }: DeleteTeamModalProps)
             {t('team.deleteTeamWarning', { name: team?.name ?? '' })}
           </p>
         </div>
-        <p className="text-sm text-muted">{t('team.deleteTeamPrompt')}</p>
+        <label htmlFor={confirmationId} className="block text-sm text-muted">{t('team.deleteTeamPrompt')}<RequiredMark /></label>
         <Input
+          id={confirmationId}
+          required
           value={confirmText}
           onChange={e => setConfirmText(e.target.value)}
           placeholder={team?.name ?? ''}

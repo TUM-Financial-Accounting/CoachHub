@@ -126,6 +126,7 @@ export default function CustomFormationModal({ isOpen, onClose, onSuccess }: Cus
         {/* Sidebar */}
         <div className="w-full lg:w-64 space-y-6">
           <Input
+            required
             label={t('libraries.formationNameLabel')}
             placeholder={t('libraries.formationNamePlaceholder')}
             value={name}

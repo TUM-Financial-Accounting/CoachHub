@@ -1,15 +1,19 @@
-import { forwardRef } from "react";
+import { forwardRef, useId } from "react";
 import { cn } from "../../lib/utils";
+import { RequiredMark } from "./RequiredMark";
 
 import { InputProps } from "../../types/ui";
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ className, icon, label, error, rightElement, type, ...props }, ref) => {
+  ({ className, icon, label, error, rightElement, type, required, id, ...props }, ref) => {
+    const generatedId = useId();
+    const inputId = id ?? generatedId;
+    const showRequired = required || props['aria-required'] === true || props['aria-required'] === 'true';
     return (
       <div className="space-y-2 w-full">
         {label && (
-          <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
-            {label}
+          <label htmlFor={inputId} className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
+            {label}{showRequired && <RequiredMark />}
           </label>
         )}
         <div className="relative group">
@@ -20,8 +24,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           )}
           
           <input
+            id={inputId}
             ref={ref}
             type={type}
+            required={required}
             className={cn(
               "w-full bg-surface-hover border border-border text-foreground rounded-xl px-4 py-3.5 text-base outline-none transition-all",
               "placeholder:text-muted/60",

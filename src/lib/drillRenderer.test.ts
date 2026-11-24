@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import jsPDF from 'jspdf';
-import { drawDrillDiagram, drawDiagramLegend } from './drillRenderer';
+import { drawDrillDiagram, drawDiagramLegend, DIAGRAM_LEGEND_HEIGHT } from './drillRenderer';
 import { deriveDrillSpec } from './drillDiagram';
 import type { DrillSpec } from './drillDiagram';
 import type { Exercise } from '../types/models';
@@ -61,13 +61,18 @@ describe('drawDrillDiagram', () => {
 });
 
 describe('drawDiagramLegend', () => {
-  it('draws every symbol row and returns the height it consumed', () => {
+  it('draws the coaches\' symbol set inside the height it reserves', () => {
     const doc = page();
-    const used = drawDiagramLegend(doc, 10, 10, {
-      cone: 'Cone', player: 'Player', ball: 'Ball',
-      run: 'Run', dribble: 'Dribble', pass: 'Pass', shot: 'Shot',
+    const triangle = vi.spyOn(doc, 'triangle');
+    const text = vi.spyOn(doc, 'text');
+    const used = drawDiagramLegend(doc, 10, 10, 58, {
+      title: 'Legende', players: 'Spieler', material: 'Material',
+      run: 'Laufweg', dribble: 'Dribbling', pass: 'Passen', shot: 'Schuss',
     });
-    expect(used).toBeGreaterThan(20);
-    expect(used).toBeLessThan(40);
+    expect(used).toBe(DIAGRAM_LEGEND_HEIGHT);
+    // Six player triangles plus one arrowhead per path.
+    expect(triangle).toHaveBeenCalledTimes(6 + 4);
+    const words = text.mock.calls.map(c => c[0]);
+    for (const w of ['Legende', 'Spieler', 'Material', 'Laufweg', 'Dribbling', 'Passen', 'Schuss']) expect(words).toContain(w);
   });
 });

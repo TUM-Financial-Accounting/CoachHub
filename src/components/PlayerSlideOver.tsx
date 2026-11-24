@@ -10,6 +10,7 @@ import { TrainingService } from '../services';
 import { intensityMeta, perfStyle as perfStyleFor, statusStyle } from '../lib/domain';
 import { splitCsv } from '../lib/csv';
 import { LastEdited } from './LastEdited';
+import { PlayerPhotoImage } from './PlayerPhotoImage';
 
 export default function PlayerSlideOver({ player, computedAttendance, onClose, onEdit, onDelete }: PlayerSlideOverProps) {
     const { t, i18n } = useTranslation();
@@ -102,7 +103,7 @@ export default function PlayerSlideOver({ player, computedAttendance, onClose, o
                                 <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 p-[2px] shadow-xl shadow-blue-600/30 flex-shrink-0">
                                     <div className="w-full h-full rounded-[14px] bg-background flex items-center justify-center overflow-hidden">
                                         {player.imageUrl
-                                            ? <img src={player.imageUrl} className="w-full h-full object-cover" alt={player.firstName} />
+                                            ? <PlayerPhotoImage photo={player} alt={player.firstName} />
                                             : <span className="text-2xl font-bold text-blue-400">{player.firstName[0]}</span>}
                                     </div>
                                 </div>

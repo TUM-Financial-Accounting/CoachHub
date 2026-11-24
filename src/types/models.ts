@@ -67,7 +67,13 @@ export interface CalendarItem {
   location: string;
 }
 
-export interface Player extends LastEdit {
+export interface PlayerPhoto {
+  imageUrl: string;
+  imagePositionX?: number;
+  imagePositionY?: number;
+}
+
+export interface Player extends LastEdit, PlayerPhoto {
   id: string;
   firstName: string;
   lastName: string;
@@ -84,7 +90,6 @@ export interface Player extends LastEdit {
   motherPhone: string;
   fatherName: string;
   fatherPhone: string;
-  imageUrl: string;
   attendance: number;
   performance: number;
   // Trial players ("Probespieler"): tracked with their current club and a
@@ -301,11 +306,10 @@ export interface SuggestedFormation {
   source: FormationSource;
 }
 
-export interface TopPerformer {
+export interface TopPerformer extends PlayerPhoto {
   playerId: string;
   firstName: string;
   lastName: string;
-  imageUrl: string;
   goals: number;
   assists: number;
 }

@@ -8,6 +8,7 @@ import {
 } from 'recharts';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
+import { PlayerPhotoImage } from './PlayerPhotoImage';
 import { useTeam } from '../contexts/TeamContext';
 import { useSeason } from '../contexts/SeasonContext';
 import { MatchService } from '../services';
@@ -529,7 +530,7 @@ function LeaderboardCard({ title, items, statKey, statLabel }: {
               </span>
               <div className="w-9 h-9 rounded-lg bg-surface border border-border/50 overflow-hidden flex-shrink-0">
                 {item.imageUrl ? (
-                  <img src={item.imageUrl}alt="" className="w-full h-full object-cover" />
+                  <PlayerPhotoImage photo={item} />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-muted">
                     <Users size={15} />

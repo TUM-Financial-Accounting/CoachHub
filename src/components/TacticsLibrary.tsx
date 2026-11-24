@@ -369,7 +369,7 @@ export default function TacticsLibrary({ personalOnly = false }: { personalOnly?
       <Modal isOpen={showCreateModal} onClose={closeModal} title={isEditing ? t('libraries.editTactic') : t('libraries.newTactic')}
         footer={<div className="flex gap-3"><Button variant="ghost" onClick={closeModal} className="flex-1">{t('common.cancel')}</Button><Button onClick={handleSave} className="flex-1 bg-green-600 hover:bg-green-500 shadow-lg shadow-green-500/20">{t('common.save')}</Button></div>}>
         <div className="space-y-6">
-            <Input label={t('common.name')} value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder={t('libraries.tacticNamePlaceholder')} />
+            <Input required label={t('common.name')} value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder={t('libraries.tacticNamePlaceholder')} />
             <div className="space-y-2">
               <Select
                 label={t('libraries.formationLabel')}

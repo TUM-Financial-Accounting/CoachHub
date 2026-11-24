@@ -172,9 +172,11 @@ export default function TeamMembersModal({ isOpen, onClose }: { isOpen: boolean;
           {isOwner && (
             <div className="space-y-3">
               <p className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">{t('sharing.inviteTitle')}</p>
-              <div className="flex gap-2">
+              <div className="flex items-end gap-2">
                 <div className="flex-1">
                   <Input
+                    required
+                    label={t('sharing.emailPlaceholder')}
                     type="email"
                     icon={<Mail size={16} />}
                     placeholder={t('sharing.emailPlaceholder')}

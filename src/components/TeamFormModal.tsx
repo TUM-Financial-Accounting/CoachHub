@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import { RequiredMark } from './ui/RequiredMark';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Users, Save, Loader2 } from 'lucide-react';
 import { TeamService, SeasonService } from '../services';
@@ -15,6 +16,7 @@ interface TeamFormModalProps {
 
 export default function TeamFormModal({ isOpen, onClose, onSuccess }: TeamFormModalProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const { refreshTeams, teams: allTeams } = useTeam();
   const { seasons, activeSeason, refreshSeasons, setActiveSeasonId } = useSeason();
   const [loading, setLoading] = useState(false);
@@ -179,10 +181,11 @@ export default function TeamFormModal({ isOpen, onClose, onSuccess }: TeamFormMo
               {mode === 'create' ? (
                 <>
                   <div>
-                    <label className="block text-xs font-bold text-muted uppercase tracking-wider mb-2">
-                      {t('modals.teamNameLabel')}
+                    <label htmlFor={`${fieldId}-team-name`} className="block text-xs font-bold text-muted uppercase tracking-wider mb-2">
+                      {t('modals.teamNameLabel')}<RequiredMark />
                     </label>
                     <input
+                      id={`${fieldId}-team-name`}
                       type="text"
                       required
                       value={formData.name}
@@ -195,10 +198,12 @@ export default function TeamFormModal({ isOpen, onClose, onSuccess }: TeamFormMo
                 </>
               ) : (
                 <div>
-                  <label className="block text-xs font-bold text-muted uppercase tracking-wider mb-2">
-                    {t('modals.selectTeamToCloneLabel')}
+                  <label htmlFor={`${fieldId}-source-team`} className="block text-xs font-bold text-muted uppercase tracking-wider mb-2">
+                    {t('modals.selectTeamToCloneLabel')}<RequiredMark />
                   </label>
                   <select
+                    id={`${fieldId}-source-team`}
+                    required
                     value={sourceTeamId}
                     onChange={e => setSourceTeamId(e.target.value)}
                     className="w-full bg-surface border border-border text-foreground rounded-xl px-4 py-3 appearance-none focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
@@ -216,10 +221,12 @@ export default function TeamFormModal({ isOpen, onClose, onSuccess }: TeamFormMo
               )}
 
               <div className="pt-4 border-t border-border">
-                <label className="block text-xs font-bold text-muted uppercase tracking-wider mb-2">
-                  {t('modals.targetSeasonLabel')}
+                <label htmlFor={`${fieldId}-season`} className="block text-xs font-bold text-muted uppercase tracking-wider mb-2">
+                  {t('modals.targetSeasonLabel')}<RequiredMark />
                 </label>
                 <select
+                  id={`${fieldId}-season`}
+                  required
                   value={selectedSeasonId}
                   onChange={e => setSelectedSeasonId(e.target.value)}
                   className="w-full bg-surface border border-border text-foreground rounded-xl px-4 py-3 appearance-none focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
@@ -233,12 +240,13 @@ export default function TeamFormModal({ isOpen, onClose, onSuccess }: TeamFormMo
 
               {selectedSeasonId === 'NEW_SEASON' && (
                 <div className="space-y-2 mt-4">
-                  <label className="block text-xs font-bold text-muted uppercase tracking-wider">
-                    {t('modals.newSeasonNameLabel')}
+                  <label htmlFor={`${fieldId}-season-name`} className="block text-xs font-bold text-muted uppercase tracking-wider">
+                    {t('modals.newSeasonNameLabel')}<RequiredMark />
                   </label>
                   <input
+                    id={`${fieldId}-season-name`}
                     type="text"
-                    required={selectedSeasonId === 'NEW_SEASON'}
+                    required
                     value={newSeasonName}
                     onChange={e => setNewSeasonName(e.target.value)}
                     placeholder={t('modals.newSeasonNamePlaceholder')}

@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { AnimatePresence } from 'framer-motion';
 import { endsAfterStart, formatDate, isoWeekNumber, parseLocalDate, toISODate, todayISO } from '../lib/dates';
 import { deriveDrillSpec, describeDrillSpec } from '../lib/drillDiagram';
-import { drawDrillDiagram, drawDiagramLegend, DRILL_COLORS } from '../lib/drillRenderer';
+import { drawDrillDiagram, drawDiagramLegend, DIAGRAM_LEGEND_HEIGHT, DRILL_COLORS } from '../lib/drillRenderer';
 import { loadImageForPdf, fitInside, PdfImage } from '../lib/media';
 import { rasterizeDrawing } from '../lib/drillRaster';
 import jsPDF from 'jspdf';
@@ -245,17 +245,20 @@ export default function TrainingManager() {
 
         doc.setFontSize(7);
         doc.setTextColor(ink[0], ink[1], ink[2]);
-        const listBottom = box.y + box.h - 34;
+        const legendTop = box.y + box.h - DIAGRAM_LEGEND_HEIGHT;
+        const listBottom = legendTop - 4;
+        // Tighter rows for a big squad, so the whole list still fits above the legend.
+        const step = Math.max(3.2, Math.min(4, (listBottom - y) / Math.max(1, players.length - 1)));
         players.forEach((p, i) => {
             if (y > listBottom) return;
             doc.text(`${i + 1}. ${p.lastName}, ${p.firstName.charAt(0)}.`, box.x + 2, y);
-            y += 4;
+            y += step;
         });
 
-        drawDiagramLegend(doc, box.x + 1, box.y + box.h - 30, {
-            cone: t('drill.tool.cone'),
-            player: t('drill.tool.player'),
-            ball: t('drill.tool.ball'),
+        drawDiagramLegend(doc, box.x, legendTop, box.w, {
+            title: t('drill.legendTitle'),
+            players: t('drill.groupPlayers'),
+            material: t('drill.groupMaterial'),
             run: t('drill.tool.run'),
             dribble: t('drill.tool.dribble'),
             pass: t('drill.tool.pass'),
@@ -725,6 +728,7 @@ export default function TrainingManager() {
                         <div className="md:col-span-2">
                             <Input
                                 label={t('training.focus')}
+                                required
                                 placeholder={t('training.focusPlaceholder')}
                                 value={formData.focus}
                                 onChange={e => setFormData({ ...formData, focus: e.target.value })}
@@ -732,6 +736,7 @@ export default function TrainingManager() {
                         </div>
                         <DatePicker
                             label={t('training.date')}
+                            required
                             value={formData.date}
                             onChange={date => setFormData({ ...formData, date })}
                         />
@@ -748,6 +753,7 @@ export default function TrainingManager() {
                         />
                         <TimePicker
                             label={t('training.endTime')}
+                            required
                             value={formData.endTime}
                             onChange={time => setFormData({ ...formData, endTime: time })}
                         />

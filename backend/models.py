@@ -70,6 +70,9 @@ class Player(Base):
     # CHANGED: String -> Text (Crucial for Base64 images)
     image_url = Column(Text, nullable=True) 
     
+    image_position_x = Column(Integer, nullable=True)
+    image_position_y = Column(Integer, nullable=True)
+
     # Physical
     height = Column(Integer, default=0)
     weight = Column(Float, default=0)

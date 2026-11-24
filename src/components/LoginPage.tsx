@@ -302,6 +302,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
               </AnimatePresence>
              <Input
                 label={t('login.newPasswordLabel')}
+                aria-required="true"
                 type="password"
                 icon={<Lock size={16} />}
                 placeholder={t('login.placeholderPassword')}
@@ -310,6 +311,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
               />
               <Input
                 label={t('login.confirmNewPasswordLabel')}
+                aria-required="true"
                 type="password"
                 icon={<Lock size={16} />}
                 placeholder={t('login.placeholderPassword')}
@@ -331,6 +333,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
           <form onSubmit={handleForgotPassword} className="space-y-6">
              <Input
                 label={t('login.emailLabel')}
+                aria-required="true"
                 type="email"
                 icon={<Mail size={16} />}
                 placeholder={t('login.placeholderUsername')}
@@ -379,6 +382,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
                   <div className="pb-4">
                     <Input
                       label={t('login.fullNameLabel')}
+                      required
                       type="text"
                       icon={<User size={16} />}
                       placeholder={t('login.fullNamePlaceholder')}
@@ -392,6 +396,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
 
             <Input
               label={t('login.emailLabel')}
+              required
               type="email"
               icon={<Mail size={16} />}
               placeholder={t('login.placeholderUsername')}
@@ -403,6 +408,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             <div className="space-y-1">
               <Input
                 label={t('login.password')}
+                required
                 type="password"
                 icon={<Lock size={16} />}
                 placeholder={t('login.placeholderPassword')}
@@ -420,6 +426,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
                 >
                   <Input
                     label={t('login.confirmPasswordLabel')}
+                    required
                     type="password"
                     icon={<Lock size={16} />}
                     placeholder={t('login.placeholderPassword')}

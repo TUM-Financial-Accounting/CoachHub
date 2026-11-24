@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
+import { RequiredMark } from './ui/RequiredMark';
 import { useTranslation } from 'react-i18next';
 import { Upload, FileText, Trash2, Eye, Download, Plus, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,6 +18,7 @@ import type { Vision } from '../types/models';
 
 export default function VisionLibrary() {
     const { t } = useTranslation();
+    const fieldId = useId();
     const [visions, setVisions] = useState<Vision[]>([]);
     const [, setIsLoading] = useState(true);
     const [viewingVision, setViewingVision] = useState<Vision | null>(null);
@@ -251,8 +253,11 @@ export default function VisionLibrary() {
             >
                 <form onSubmit={handleFileUpload} className="space-y-6">
                     <div>
-                        <label className="block text-sm font-semibold text-slate-400 mb-2">{t('libraries.versionTitle')}</label>
+                        <label htmlFor={`${fieldId}-title`} className="block text-sm font-semibold text-slate-400 mb-2">
+                            {t('libraries.versionTitle')}<RequiredMark />
+                        </label>
                         <input
+                            id={`${fieldId}-title`}
                             type="text"
                             placeholder={t('libraries.versionTitlePlaceholder')}
                             className="w-full bg-surface-raised border border-border rounded-xl px-4 py-3 text-foreground focus:outline-none focus:border-primary/50 transition-colors"
@@ -263,23 +268,24 @@ export default function VisionLibrary() {
                     </div>
 
                     <div 
-                        className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center transition-all
+                        className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center transition-all focus-within:ring-2 focus-within:ring-primary
                             ${selectedFile ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-border hover:border-primary/30 bg-surface-hover/50'}`}
                     >
                         <input
                             type="file"
                             accept=".pdf"
-                            id="pdf-upload"
-                            className="hidden"
+                            id={`${fieldId}-pdf`}
+                            className="sr-only"
+                            required
                             onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                         />
-                        <label htmlFor="pdf-upload" className="cursor-pointer flex flex-col items-center">
+                        <label htmlFor={`${fieldId}-pdf`} className="cursor-pointer flex flex-col items-center">
                             <div className={`w-14 h-14 rounded-full flex items-center justify-center mb-4 
                                 ${selectedFile ? 'bg-emerald-500/20 text-emerald-400' : 'bg-surface-raised text-muted'}`}>
                                 <Upload size={24} />
                             </div>
                             <span className="text-sm font-medium text-foreground mb-1">
-                                {selectedFile ? selectedFile.name : t('libraries.choosePdf')}
+                                {selectedFile ? selectedFile.name : t('libraries.choosePdf')}<RequiredMark />
                             </span>
                             <span className="text-xs text-slate-500">{t('libraries.onlyPdfSupported')}</span>
                         </label>

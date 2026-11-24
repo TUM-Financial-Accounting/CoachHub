@@ -9,6 +9,7 @@ export const DRILL_PALETTE = {
   yellow:  '#F2C200',
   green:   '#2FB344',
   gray:    '#8C96A3',
+  purple:  '#8E44AD',
   red:     '#E03B3B',
   white:   '#FFFFFF',
   black:   '#1A1F26',
@@ -16,6 +17,10 @@ export const DRILL_PALETTE = {
 
 export type DrillColor = keyof typeof DRILL_PALETTE;
 export const DRILL_COLOR_KEYS = Object.keys(DRILL_PALETTE) as DrillColor[];
+// Fills used by the coaches' own legend: triangles for players, dots for cones.
+export const PLAYER_COLORS: DrillColor[] = ['blue', 'magenta', 'yellow', 'green', 'gray', 'purple'];
+export const CONE_COLORS: DrillColor[] = ['blue', 'red', 'yellow', 'green', 'purple'];
+export const COACH_FILL = '#22D3EE';
 
 export type ArrowKind = 'run' | 'dribble' | 'pass' | 'shot';
 export type GoalSize = 'full' | 'mini';

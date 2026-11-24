@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
+import { RequiredMark } from './ui/RequiredMark';
 import { useTranslation } from 'react-i18next';
 import { Search, Plus, Edit2, Trash2, Upload, Video as VideoIcon, FileText, X, BookOpen, ChevronRight, Share2, Copy } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,6 +25,7 @@ import { LastEdited } from './LastEdited';
 // personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
 export default function PrinciplesLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
   const { t } = useTranslation();
+  const descriptionId = useId();
   const { team, teamId, readOnly, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
   const addToTarget = (id: string) => {
       if (!targetTeam) return;
@@ -71,7 +73,7 @@ export default function PrinciplesLibrary({ personalOnly = false }: { personalOn
   }, [teamId]);
 
   const handleSave = async () => {
-    if (!formData.name || !formData.description) return toast.error(t('login.validationFillFields'));
+    if (!formData.name || !formData.description) return toast.error(t('libraries.nameRequired'));
 
     // Never persist a temporary blob: preview — if the user hits Save before
     // the upload finishes, fall back to the last real URL instead of saving a
@@ -418,7 +420,7 @@ export default function PrinciplesLibrary({ personalOnly = false }: { personalOn
         }
       >
         <div className="space-y-5">
-          <Input label={t('common.name')} value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} placeholder={t('libraries.principleNamePlaceholder')} />
+          <Input required label={t('common.name')} value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} placeholder={t('libraries.principleNamePlaceholder')} />
           <Select label={t('libraries.gamePhaseLabel')} value={formData.gamePhase} onChange={val => setFormData({ ...formData, gamePhase: val as string })} options={GAME_PHASES.map(p => ({ label: phaseLong(p), value: p }))} />
           <div>
             <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1 mb-2 block">{t('libraries.visuals')}</label>
@@ -440,8 +442,8 @@ export default function PrinciplesLibrary({ personalOnly = false }: { personalOn
             </div>
           </div>
           <div className="space-y-2">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">{t('common.description')}</label>
-            <textarea className="w-full bg-surface-hover border border-border text-foreground rounded-xl px-4 py-3.5 text-sm outline-none placeholder:text-muted focus:border-primary/50 focus:ring-4 focus:ring-primary/10 resize-none h-24 custom-scrollbar transition-colors" value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} placeholder={t('libraries.describePrinciplePlaceholder')} />
+            <label htmlFor={descriptionId} className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">{t('common.description')}<RequiredMark /></label>
+            <textarea id={descriptionId} required className="w-full bg-surface-hover border border-border text-foreground rounded-xl px-4 py-3.5 text-sm outline-none placeholder:text-muted focus:border-primary/50 focus:ring-4 focus:ring-primary/10 resize-none h-24 custom-scrollbar transition-colors" value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} placeholder={t('libraries.describePrinciplePlaceholder')} />
           </div>
           <div className="space-y-2">
             <label className="text-[11px] font-bold text-yellow-500/80 uppercase tracking-widest ml-1">{t('libraries.coachingNotes')}</label>

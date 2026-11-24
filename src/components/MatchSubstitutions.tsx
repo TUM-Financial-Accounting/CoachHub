@@ -109,13 +109,13 @@ export default function MatchSubstitutions({ match, starterIds, players, onRateP
       )}
 
       {!readOnly && <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-        <Select label={t('substitutions.playerIn')} value={playerIn} placeholder={t('substitutions.choose')}
+        <Select required label={t('substitutions.playerIn')} value={playerIn} placeholder={t('substitutions.choose')}
           onChange={v => setPlayerIn(String(v))}
           options={inOptions.map(p => ({ value: p.id, label: `${p.firstName} ${p.lastName}` }))} />
         <Select label={t('substitutions.playerOut')} value={playerOut} placeholder={t('substitutions.nobody')}
           onChange={v => setPlayerOut(String(v))}
           options={[{ value: '', label: t('substitutions.nobody') }, ...onPitch.map(id => ({ value: id, label: name(id) }))]} />
-        <Input label={t('substitutions.minute')} type="number" min={0} max={duration} value={minute} onChange={e => setMinute(e.target.value)} />
+        <Input required label={t('substitutions.minute')} type="number" min={0} max={duration} value={minute} onChange={e => setMinute(e.target.value)} />
         <Button onClick={add}>{t('substitutions.add')}</Button>
       </div>}
 

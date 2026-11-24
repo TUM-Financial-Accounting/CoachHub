@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
+import { RequiredMark } from './ui/RequiredMark';
 import { useTranslation } from 'react-i18next';
 import { Bug, Lightbulb, HelpCircle, Send, Inbox, Paperclip, X, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ const STATUS_META: Record<string, { classes: string }> = {
 
 export default function FeedbackView() {
   const { t, i18n } = useTranslation();
+  const descriptionId = useId();
   const [type, setType] = useState<FeedbackType>('bug');
 
   const typeOptions = [
@@ -158,10 +160,11 @@ export default function FeedbackView() {
           </div>
 
           <div className="space-y-2 w-full">
-            <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
-              {t('feedback.description')}
+            <label htmlFor={descriptionId} className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">
+              {t('feedback.description')}<RequiredMark />
             </label>
             <textarea
+              id={descriptionId}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t('feedback.placeholderDesc')}

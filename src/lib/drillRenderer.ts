@@ -1,5 +1,6 @@
 import type jsPDF from 'jspdf';
 import { DrillSpec } from './drillDiagram';
+import { CONE_COLORS, COACH_FILL, DRILL_PALETTE, PLAYER_COLORS } from './drillDrawing';
 
 type RGB = [number, number, number];
 
@@ -172,15 +173,24 @@ export function drawDrillDiagram(doc: jsPDF, spec: DrillSpec, box: Box): void {
 }
 
 export interface DiagramLegendLabels {
-  cone: string; player: string; ball: string;
+  title: string; players: string; material: string;
   run: string; dribble: string; pass: string; shot: string;
 }
 
-function legendArrow(doc: jsPDF, x: number, y: number, kind: 'run' | 'dribble' | 'pass' | 'shot') {
+// Height drawDiagramLegend uses, so callers can reserve the space.
+export const DIAGRAM_LEGEND_HEIGHT = 40;
+
+type PathKind = 'run' | 'dribble' | 'pass' | 'shot';
+
+const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const LEGEND_HEAD: RGB = [74, 144, 226];
+const LEGEND_CAPTION: RGB = [31, 78, 121];
+
+function legendArrow(doc: jsPDF, x: number, y: number, kind: PathKind) {
   const ink = DRILL_COLORS.ink;
   doc.setDrawColor(ink[0], ink[1], ink[2]);
   doc.setFillColor(ink[0], ink[1], ink[2]);
-  doc.setLineWidth(kind === 'shot' ? 0.7 : 0.4);
+  doc.setLineWidth(kind === 'shot' ? 0.6 : 0.4);
   if (kind === 'run') doc.setLineDashPattern([1.2, 0.8], 0);
   else if (kind === 'dribble') doc.setLineDashPattern([0.3, 0.7], 0);
   else doc.setLineDashPattern([], 0);
@@ -190,24 +200,99 @@ function legendArrow(doc: jsPDF, x: number, y: number, kind: 'run' | 'dribble' |
   if (kind === 'shot') doc.circle(x + 0.4, y, 0.6, 'F');
 }
 
-export function drawDiagramLegend(doc: jsPDF, x: number, y: number, labels: DiagramLegendLabels): number {
+function inkStroke(doc: jsPDF, width: number) {
   const ink = DRILL_COLORS.ink;
-  const ROW = 4.2;
-  doc.setFontSize(6.5);
-  const rows: { label: string; draw: (ry: number) => void }[] = [
-    { label: labels.cone, draw: ry => marker(doc, x + 4, ry, DRILL_COLORS.teamA) },
-    { label: labels.player, draw: ry => { doc.setFillColor(47, 128, 237); doc.setDrawColor(ink[0], ink[1], ink[2]); doc.setLineWidth(0.2); doc.circle(x + 4, ry, 1.6, 'FD'); } },
-    { label: labels.ball, draw: ry => { doc.setFillColor(255, 255, 255); doc.setDrawColor(ink[0], ink[1], ink[2]); doc.setLineWidth(0.25); doc.circle(x + 4, ry, 0.9, 'FD'); } },
-    { label: labels.run, draw: ry => legendArrow(doc, x, ry, 'run') },
-    { label: labels.dribble, draw: ry => legendArrow(doc, x, ry, 'dribble') },
-    { label: labels.pass, draw: ry => legendArrow(doc, x, ry, 'pass') },
-    { label: labels.shot, draw: ry => legendArrow(doc, x, ry, 'shot') },
-  ];
-  rows.forEach((row, i) => {
-    const ry = y + i * ROW;
-    row.draw(ry);
-    doc.setTextColor(ink[0], ink[1], ink[2]);
-    doc.text(row.label, x + 10, ry + 1.2);
+  doc.setDrawColor(ink[0], ink[1], ink[2]);
+  doc.setLineWidth(width);
+}
+
+function fillHex(doc: jsPDF, color: string) {
+  const [r, g, b] = hex(color);
+  doc.setFillColor(r, g, b);
+}
+
+// The symbol set the coaches use on paper: triangles are players, dots are cones.
+export function drawDiagramLegend(doc: jsPDF, x: number, y: number, w: number, labels: DiagramLegendLabels): number {
+  const slot = (n: number, i: number) => x + (w * (i + 0.5)) / n;
+  const caption = (text: string, cy: number) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(LEGEND_CAPTION[0], LEGEND_CAPTION[1], LEGEND_CAPTION[2]);
+    doc.text(text, x + w / 2, cy, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+  };
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.rect(x, y, w, DIAGRAM_LEGEND_HEIGHT, 'S');
+  doc.setFillColor(LEGEND_HEAD[0], LEGEND_HEAD[1], LEGEND_HEAD[2]);
+  doc.rect(x, y, w, 5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(7.5);
+  doc.text(labels.title, x + w / 2, y + 3.6, { align: 'center' });
+
+  const py = y + 8.6;
+  PLAYER_COLORS.forEach((c, i) => {
+    fillHex(doc, DRILL_PALETTE[c]);
+    inkStroke(doc, 0.2);
+    const cx = slot(PLAYER_COLORS.length, i);
+    doc.triangle(cx, py - 1.9, cx - 2, py + 1.6, cx + 2, py + 1.6, 'FD');
   });
-  return rows.length * ROW;
+  caption(labels.players, py + 5);
+
+  // Material, first row: coach, ball, dummy, pole, then the cones.
+  const my = py + 9.4;
+  const n = 4 + CONE_COLORS.length;
+  fillHex(doc, COACH_FILL);
+  inkStroke(doc, 0.2);
+  doc.circle(slot(n, 0), my, 1.7, 'FD');
+  doc.setFontSize(5.5);
+  doc.setTextColor(DRILL_COLORS.ink[0], DRILL_COLORS.ink[1], DRILL_COLORS.ink[2]);
+  doc.text('C', slot(n, 0), my + 0.7, { align: 'center' });
+  doc.setFillColor(255, 255, 255);
+  inkStroke(doc, 0.45);
+  doc.circle(slot(n, 1), my, 1, 'FD');
+  const fx = slot(n, 2);
+  fillHex(doc, DRILL_PALETTE.yellow);
+  inkStroke(doc, 0.15);
+  doc.circle(fx, my - 1.6, 0.6, 'FD');
+  doc.rect(fx - 0.7, my - 0.9, 1.4, 1.6, 'FD');
+  doc.line(fx - 0.4, my + 0.7, fx - 0.4, my + 2);
+  doc.line(fx + 0.4, my + 0.7, fx + 0.4, my + 2);
+  const blue = hex(DRILL_PALETTE.blue);
+  doc.setFillColor(blue[0], blue[1], blue[2]);
+  doc.rect(slot(n, 3) - 0.35, my - 2, 0.7, 4, 'F');
+  CONE_COLORS.forEach((c, i) => {
+    fillHex(doc, DRILL_PALETTE[c]);
+    inkStroke(doc, 0.15);
+    doc.circle(slot(n, 4 + i), my, 0.9, 'FD');
+  });
+
+  // Material, second row: field, goal, mini goal.
+  const gy = my + 4.6;
+  const base = gy + 2.8;
+  doc.setDrawColor(blue[0], blue[1], blue[2]);
+  doc.setLineWidth(0.4);
+  doc.rect(slot(3, 0) - 2.2, gy - 1.6, 4.4, 4.4, 'S');
+  const goalShape = (cx: number, half: number, depth: number) => {
+    doc.line(cx - half, base, cx - half, base - depth);
+    doc.line(cx - half, base - depth, cx + half, base - depth);
+    doc.line(cx + half, base - depth, cx + half, base);
+  };
+  goalShape(slot(3, 1), 4, 3.6);
+  goalShape(slot(3, 2), 1.8, 2.2);
+  caption(labels.material, gy + 7.2);
+
+  // Paths, two per row.
+  const ay = gy + 11.6;
+  const paths: PathKind[] = ['run', 'dribble', 'pass', 'shot'];
+  paths.forEach((kind, i) => {
+    const ax = x + 2 + (i % 2) * (w / 2);
+    const ry = ay + Math.floor(i / 2) * 4.4;
+    legendArrow(doc, ax, ry, kind);
+    doc.setFontSize(6);
+    doc.setTextColor(LEGEND_CAPTION[0], LEGEND_CAPTION[1], LEGEND_CAPTION[2]);
+    doc.text(labels[kind], ax + 9.5, ry + 0.9);
+  });
+  return DIAGRAM_LEGEND_HEIGHT;
 }

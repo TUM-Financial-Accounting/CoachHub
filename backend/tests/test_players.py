@@ -28,6 +28,24 @@ def test_team_view_is_scoped_to_the_season(make_coach):
     assert a.get("/players", params={"team_id": a.team["id"], "season_id": "other"}).json() == []
 
 
+def test_photo_position_is_saved_and_resets_when_photo_is_replaced(make_coach):
+    coach = make_coach("a@x")
+    player = coach.player()
+    url = f"/players/{player['id']}"
+    profile = {**player, "image_url": "/static/uploads/portrait.jpg"}
+    position = {"image_position_x": 0, "image_position_y": 25}
+
+    assert coach.put(url, json={**profile, **position}).status_code == 200
+    assert coach.put(url, json={**profile, "image_position_y": 101}).status_code == 422
+    assert coach.put(url, json={**profile, "first_name": "Laura"}).status_code == 200
+
+    rows = coach.get("/players", params={"team_id": coach.team["id"]}).json()
+    assert {key: rows[0][key] for key in position} == position
+
+    replacement = coach.put(url, json={**profile, "image_url": "/static/uploads/new.jpg"}).json()
+    assert all(replacement[key] is None for key in position)
+
+
 def test_assigning_twice_is_idempotent(make_coach, db):
     a = make_coach("a@x")
     player = {k: v for k, v in a.player().items() if k not in ("team_id", "season_id")}

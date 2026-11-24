@@ -61,6 +61,8 @@ function AdminUnlockGate({ onUnlocked }: { onUnlocked: () => void }) {
         </div>
         <form onSubmit={submit} className="space-y-4">
           <Input
+            required
+            label={t('admin.unlockPlaceholder')}
             type="password"
             autoFocus
             autoComplete="off"

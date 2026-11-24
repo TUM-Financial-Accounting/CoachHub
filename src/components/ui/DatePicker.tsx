@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -6,11 +6,13 @@ import { useTranslation } from 'react-i18next';
 import { DatePickerProps } from "../../types/ui";
 import { parseFlexibleDate, formatDateForInput } from "../../lib/dateParse";
 import { parseLocalDate } from '../../lib/dates';
+import { RequiredMark } from './RequiredMark';
 
 type ViewMode = 'calendar' | 'month' | 'year';
 
-export function DatePicker({ value, onChange, label }: DatePickerProps) {
+export function DatePicker({ value, onChange, label, required }: DatePickerProps) {
   const { t, i18n } = useTranslation();
+  const inputId = useId();
   // Locale-aware month and weekday labels (grid starts on Monday;
   // 2026-01-05 is a Monday, used as the anchor for weekday names).
   const monthNames = Array.from({ length: 12 }, (_, i) =>
@@ -132,7 +134,7 @@ export function DatePicker({ value, onChange, label }: DatePickerProps) {
 
   return (
     <div className="relative space-y-2" ref={containerRef}>
-      {label && <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">{label}</label>}
+      {label && <label htmlFor={inputId} className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1">{label}{required && <RequiredMark />}</label>}
 
       <div
         className={`w-full bg-surface border text-sm rounded-xl flex items-center transition-all
@@ -144,6 +146,8 @@ export function DatePicker({ value, onChange, label }: DatePickerProps) {
           }`}
       >
         <input
+          id={inputId}
+          required={required}
           ref={inputRef}
           type="text"
           inputMode="numeric"

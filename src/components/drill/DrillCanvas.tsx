@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import {
-  CANVAS_W, CANVAS_H, DRILL_PALETTE, DrillDrawing, DrillElement, DrillColor,
+  CANVAS_W, CANVAS_H, DRILL_PALETTE, COACH_FILL, DrillDrawing, DrillElement, DrillColor,
 } from '../../lib/drillDrawing';
 
 // Same pitch as the formation builder. DARK is only for marks on their own light fill.
@@ -21,8 +21,18 @@ const fill = (c: DrillColor) => DRILL_PALETTE[c];
 const outline = (c: DrillColor) => (c === 'white' ? DARK : LINE);
 const onFill = (c: DrillColor) => (c === 'white' || c === 'yellow' ? DARK : LINE);
 
+// The coaches' legend: a player is a triangle, a cone a small dot.
+function PlayerMark({ x, y, color, label }: { x: number; y: number; color: DrillColor; label: string }) {
+  return (
+    <>
+      <path d={`M${x} ${y - 6.5} L${x - 6} ${y + 4.5} L${x + 6} ${y + 4.5} Z`} fill={fill(color)} stroke={outline(color)} strokeWidth="0.8" strokeLinejoin="round" />
+      {label && <text x={x} y={y + 3.4} textAnchor="middle" fontSize="5" fontWeight="700" fontFamily="sans-serif" fill={onFill(color)}>{label}</text>}
+    </>
+  );
+}
+
 function Cone({ x, y, color }: { x: number; y: number; color: DrillColor }) {
-  return <path d={`M${x} ${y - 4.5} L${x - 4} ${y + 3.5} L${x + 4} ${y + 3.5} Z`} fill={fill(color)} stroke={outline(color)} strokeWidth="0.6" strokeLinejoin="round" />;
+  return <circle cx={x} cy={y} r="2.8" fill={fill(color)} stroke={DARK} strokeWidth="0.6" />;
 }
 
 function Figure({ x, y, color }: { x: number; y: number; color: DrillColor }) {
@@ -122,15 +132,14 @@ export function DrillCanvas({
         return (
           <g key={el.id} {...props}>
             {ring}
-            <circle cx={el.x} cy={el.y} r="5" fill={fill(el.color)} stroke={outline(el.color)} strokeWidth="0.8" />
-            {el.label && <text x={el.x} y={el.y + 2.1} textAnchor="middle" fontSize="5.5" fontWeight="700" fontFamily="sans-serif" fill={onFill(el.color)}>{el.label}</text>}
+            <PlayerMark x={el.x} y={el.y} color={el.color} label={el.label} />
           </g>
         );
       case 'coach':
         return (
           <g key={el.id} {...props}>
             {ring}
-            <circle cx={el.x} cy={el.y} r="5.5" fill="#fff" stroke={DARK} strokeWidth="1" />
+            <circle cx={el.x} cy={el.y} r="5.5" fill={COACH_FILL} stroke={DARK} strokeWidth="1" />
             <text x={el.x} y={el.y + 2.3} textAnchor="middle" fontSize="6.5" fontWeight="700" fontFamily="sans-serif" fill={DARK}>C</text>
           </g>
         );
@@ -147,7 +156,7 @@ export function DrillCanvas({
         return (
           <g key={el.id} {...props}>
             {ring}
-            <circle cx={el.x} cy={el.y} r="2.6" fill={fill(el.color)} stroke={outline(el.color)} strokeWidth="0.7" />
+            <circle cx={el.x} cy={el.y} r="2.6" fill={fill(el.color)} stroke={DARK} strokeWidth="1.1" />
           </g>
         );
       case 'zone':

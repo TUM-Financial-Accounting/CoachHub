@@ -558,24 +558,24 @@ export default function CalendarView({ onNavigate }: CalendarViewProps) {
 
           {/* Type-specific primary field */}
           {form.type === 'event' && (
-            <Input label={t('calendar.titleLabel')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder={t('calendar.titlePlaceholder')} />
+            <Input required label={t('calendar.titleLabel')} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder={t('calendar.titlePlaceholder')} />
           )}
           {form.type === 'training' && (
-            <Input label={t('training.focus')} value={form.focus} onChange={e => setForm({ ...form, focus: e.target.value })} placeholder={t('training.focusPlaceholder')} />
+            <Input required label={t('training.focus')} value={form.focus} onChange={e => setForm({ ...form, focus: e.target.value })} placeholder={t('training.focusPlaceholder')} />
           )}
           {form.type === 'match' && (
-            <Input label={t('matches.opponent')} value={form.opponent} onChange={e => setForm({ ...form, opponent: e.target.value })} placeholder={t('matches.opponentPlaceholder')} />
+            <Input required label={t('matches.opponent')} value={form.opponent} onChange={e => setForm({ ...form, opponent: e.target.value })} placeholder={t('matches.opponentPlaceholder')} />
           )}
 
           {/* Date + times */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <DatePicker label={t('training.date')} value={form.date} onChange={date => setForm({ ...form, date })} />
+            <DatePicker required label={t('training.date')} value={form.date} onChange={date => setForm({ ...form, date })} />
             <TimePicker label={t('training.startTime')} value={form.startTime} onChange={time => setForm(f => {
               // Keep the same duration when the start moves, like Google Calendar.
               const dur = (toMinutes(f.endTime) || 0) - (toMinutes(f.startTime) || 0);
               return { ...f, startTime: time, endTime: addMinutes(time, dur > 0 ? dur : 60) };
             })} />
-            <TimePicker label={t('training.endTime')} value={form.endTime} onChange={time => setForm({ ...form, endTime: time })} />
+            <TimePicker required={form.type !== 'match'} label={t('training.endTime')} value={form.endTime} onChange={time => setForm({ ...form, endTime: time })} />
           </div>
 
           {/* Type-specific extra fields */}

@@ -78,6 +78,7 @@ export interface DatePickerProps {
   value: string;
   onChange: (date: string) => void;
   label?: string;
+  required?: boolean;
 }
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -99,6 +100,7 @@ export interface ModalProps {
 
 export interface SelectProps {
   label?: string;
+  required?: boolean;
   error?: string;
   // Consecutive options with the same `group` are listed under that heading.
   options: { label: string; value: string | number; group?: string; hint?: string }[];
@@ -116,6 +118,7 @@ export interface TimePickerProps {
   value: string;
   onChange: (time: string) => void;
   label?: string;
+  required?: boolean;
 }
 
 export interface PlayerSlideOverProps {

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
+import { RequiredMark } from './ui/RequiredMark';
 import { useTranslation } from 'react-i18next';
 import { Plus, X, Search, Upload, Check, Image as ImageIcon, FileText, Video as VideoIcon, ChevronDown, ChevronRight, Maximize2, Share2, PenTool, Edit2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,6 +37,7 @@ import { useEquipmentLabel } from '../lib/useEquipmentLabel';
 // personalOnly: rendered inside "Meine Bibliothek", showing only the coach's own items
 export default function ExercisesLibrary({ personalOnly = false }: { personalOnly?: boolean } = {}) {
     const { t } = useTranslation();
+    const detailFieldId = useId();
     const equipmentLabel = useEquipmentLabel();
     const { team, teamId, readOnly, showPersonal, setShowPersonal, targetTeam } = useLibraryScope(personalOnly);
     const addToTarget = (id: string) => {
@@ -421,7 +423,7 @@ export default function ExercisesLibrary({ personalOnly = false }: { personalOnl
                 <div className="space-y-6">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         <div className="md:col-span-2 space-y-4">
-                            <Input label={t('common.name')} value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} placeholder={t('libraries.exerciseNamePlaceholder')} />
+                            <Input required label={t('common.name')} value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} placeholder={t('libraries.exerciseNamePlaceholder')} />
                             <Select
                                 label={t('libraries.category')}
                                 placeholder={t('libraries.selectCategory')}
@@ -479,14 +481,18 @@ export default function ExercisesLibrary({ personalOnly = false }: { personalOnl
 
                     <div className="space-y-4">
                         {[
-                            { label: t('common.description'), key: 'description', placeholder: t('libraries.enterDescription') },
+                            { label: t('common.description'), key: 'description', placeholder: t('libraries.enterDescription'), required: true },
                             { label: t('libraries.setup'), key: 'setup', placeholder: t('libraries.enterSetup') },
                             { label: t('libraries.variations'), key: 'variations', placeholder: t('libraries.enterVariations') },
                             { label: t('libraries.coachingPoints'), key: 'coachingPoints', placeholder: t('libraries.enterCoachingPoints') }
                         ].map(field => (
                             <div key={field.key}>
-                                <label className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1 mb-1 block">{field.label}</label>
+                                <label htmlFor={`${detailFieldId}-${field.key}`} className="text-[11px] font-bold text-muted uppercase tracking-widest ml-1 mb-1 block">
+                                    {field.label}{field.required && <RequiredMark />}
+                                </label>
                                 <textarea
+                                    id={`${detailFieldId}-${field.key}`}
+                                    required={field.required}
                                     className="w-full bg-surface-hover border border-border text-foreground rounded-xl px-4 py-3 text-sm outline-none transition-all focus:bg-surface focus:border-primary/50 hover:border-border resize-none h-20 custom-scrollbar placeholder:text-dimmed"
                                     value={(formData as any)[field.key]}
                                     onChange={e => setFormData({ ...formData, [field.key]: e.target.value })}

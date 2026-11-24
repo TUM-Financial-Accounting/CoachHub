@@ -76,3 +76,4 @@ build-deck.js
 #  Internal security notes
 # ============================================================
 SECURITY.md
+pentest/
