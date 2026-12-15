@@ -506,6 +506,8 @@ export const de: TranslationDict = {
     sevenASide: '7er-Fußball (Jugend)',
     twinASide: '7er Twin (2 Felder)',
     twinField: 'Feld {{field}}',
+    twinPick: '7er Twin – zwei Teams, zwei Felder',
+    twinPickHint: '14 Spieler; Formation je Feld direkt am Spielfeld wählen',
     nineASide: '9er-Fußball (Jugend)',
     locationHome: 'Heim',
     confirmLineupTitle: 'Aufstellung bestätigen',

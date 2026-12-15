@@ -504,6 +504,8 @@ export const en = {
     sevenASide: '7v7 (Youth)',
     twinASide: '7v7 Twin (2 fields)',
     twinField: 'Field {{field}}',
+    twinPick: '7v7 Twin – two teams, two fields',
+    twinPickHint: '14 players; pick a formation per field on the pitch',
     nineASide: '9v9 (Youth)',
     locationHome: 'Home',
     confirmLineupTitle: 'Confirm Lineup',

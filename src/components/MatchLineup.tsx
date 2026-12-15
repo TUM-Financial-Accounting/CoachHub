@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Save, X, Calendar, MapPin, Users, Plus, Trophy, Edit2, ChevronRight, ChevronDown, Trash2, Lock, Unlock } from 'lucide-react';
 import { useDrag, useDrop } from 'react-dnd';
@@ -15,6 +15,7 @@ import { hasResult } from '../lib/matchResult';
 import { DatePicker } from "./ui/DatePicker";
 import { TimePicker } from "./ui/TimePicker";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { Select } from "./ui/Select";
 import { useTeam } from '../contexts/TeamContext';
 import { useTeamAccess } from '../lib/useTeamAccess';
 import { useSeason } from '../contexts/SeasonContext';
@@ -23,7 +24,7 @@ import { PlayerService, MatchService, FormationService } from "../services";
 import CustomFormationModal from './CustomFormationModal';
 import MatchSubstitutions from './MatchSubstitutions';
 import { DEFAULT_MATCH_MINUTES } from '../lib/minutes';
-import { DEFAULT_FORMATION, FORMATIONS, FORMATION_GROUPS, isTwinFormation, twinFieldOf } from '../lib/formations';
+import { DEFAULT_FORMATION, FORMATIONS, FORMATION_GROUPS, SEVEN_A_SIDE, TwinField, formationSlots, twinFieldOf, twinFormations, twinName } from '../lib/formations';
 import { PLAYER_STATUS } from '../lib/domain';
 import { isPast, parseLocalDate, todayISO } from '../lib/dates';
 import { LastEdited } from './LastEdited';
@@ -136,6 +137,14 @@ export default function MatchLineup() {
     }
     setShowFormationPicker(p => !p);
   };
+
+  // Capped to the space below where the picker really lands (a transformed ancestor can shift
+  // `position: fixed`), and scrollable, so the youth and twin groups at the end stay reachable.
+  useLayoutEffect(() => {
+    const el = formationPickerRef.current;
+    if (!showFormationPicker || !el) return;
+    el.style.maxHeight = `${Math.max(200, window.innerHeight - el.getBoundingClientRect().top - 16)}px`;
+  }, [showFormationPicker, pickerPos]);
 
   // Close formation picker on outside click
   useEffect(() => {
@@ -370,7 +379,8 @@ useEffect(() => {
   };
 
   const activeSlots = useMemo(() => {
-    if (FORMATIONS[currentFormation]) return FORMATIONS[currentFormation];
+    const builtIn = formationSlots(currentFormation);
+    if (builtIn) return builtIn;
     const custom = customFormations.find(cf => cf.name === currentFormation);
     if (custom) {
         try {
@@ -382,15 +392,31 @@ useEffect(() => {
     return FORMATIONS[DEFAULT_FORMATION];
   }, [currentFormation, customFormations]);
 
-  // A twin formation is two 7v7 games at once: one pitch per field, each with its own seven slots.
+  // A twin formation is two 7v7 games at once: one pitch per field, each with its own formation and seven slots.
+  const twin = useMemo(() => twinFormations(currentFormation), [currentFormation]);
   const pitches = useMemo(() => {
-    if (!isTwinFormation(currentFormation)) return [{ key: 'main', label: '', slots: activeSlots as PositionSlot[] }];
+    if (!twin) return [{ key: 'main', field: null as TwinField | null, label: '', slots: activeSlots as PositionSlot[] }];
     return (['A', 'B'] as const).map(field => ({
       key: field,
+      field: field as TwinField | null,
       label: t('matches.twinField', { field }),
       slots: (activeSlots as PositionSlot[]).filter(slot => twinFieldOf(slot.id) === field),
     }));
-  }, [activeSlots, currentFormation, t]);
+  }, [activeSlots, twin, t]);
+
+  const handleChangeTwinField = (field: TwinField, formation: string) => {
+    if (!twin || twin[field] === formation) return;
+    if (isLocked) {
+      toast.error(t('matches.matchLocked'));
+      return;
+    }
+    const next = twinName(field === 'A' ? formation : twin.A, field === 'B' ? formation : twin.B);
+    const slotIds = new Set((formationSlots(next) || []).map(slot => slot.id));
+    setCurrentFormation(next);
+    setFormationSource({ kind: 'manual' });
+    // The other field keeps its players; on this one, players whose spot still exists stay put.
+    setLineup(prev => new Map(Array.from(prev).filter(([slotId]) => twinFieldOf(slotId) !== field || slotIds.has(slotId))));
+  };
 
   const formationSourceLabel = (s: FormationSource): string => {
     switch (s.kind) {
@@ -709,7 +735,19 @@ useEffect(() => {
                     <div className="absolute top-1/2 left-0 right-0 h-0 border-t-2 border-emerald-400/20"></div>
                     <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${pitches.length > 1 ? 'w-20 h-20' : 'w-32 h-32'} border-2 border-emerald-400/20 rounded-full`}></div>
                   </div>
-                  {pitch.label && <p className="absolute top-2 left-3 text-[10px] font-bold uppercase tracking-widest text-emerald-200/70">{pitch.label}</p>}
+                  {pitch.field && twin && (
+                    <div className="absolute top-2 left-3 z-10 flex items-center gap-2">
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-200/70">{pitch.label}</p>
+                      {canEdit && !isLocked ? (
+                        <Select
+                          className="w-28"
+                          options={SEVEN_A_SIDE.map(f => ({ label: f, value: f }))}
+                          value={twin[pitch.field]}
+                          onChange={value => handleChangeTwinField(pitch.field!, String(value))}
+                        />
+                      ) : <span className="font-mono text-xs font-bold text-emerald-300">{twin[pitch.field]}</span>}
+                    </div>
+                  )}
                   {pitch.slots.map((slot: PositionSlot) => <PositionSlotComponent key={slot.id} slot={slot} player={lineup.get(slot.id) || null} onDrop={handleDropToField} onRemove={handleRemoveFromField} onClick={() => { const p = lineup.get(slot.id); if (p && matchDetails) { setSelectedPlayer(p); setSelectedPlayerPerformance(getMatchRating(matchDetails.id, p.id)); } }} readOnly={isLocked} />)}
                 </div>
               ))}
@@ -890,7 +928,7 @@ useEffect(() => {
         <div
           ref={formationPickerRef}
           style={{ position: 'fixed', top: pickerPos.top, right: pickerPos.right, zIndex: 9999 }}
-          className="w-64 bg-surface border border-border rounded-2xl shadow-2xl shadow-black/60 p-3 space-y-3"
+          className="w-64 overflow-y-auto custom-scrollbar bg-surface border border-border rounded-2xl shadow-2xl shadow-black/60 p-3 space-y-3"
         >
           {FORMATION_GROUPS.map(group => {
             return (
@@ -914,6 +952,21 @@ useEffect(() => {
               </div>
             );
           })}
+
+          <div>
+            <p className="text-[10px] uppercase tracking-widest text-slate-500 font-bold px-1 mb-1.5">{t('matches.twinASide')}</p>
+            <button
+              onClick={() => { if (!twin) handleChangeFormation(twinName(SEVEN_A_SIDE[0], SEVEN_A_SIDE[0])); setShowFormationPicker(false); }}
+              className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-all border ${
+                twin
+                  ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-400'
+                  : 'border-border text-muted bg-surface-raised hover:border-emerald-500/40 hover:text-emerald-300'
+              }`}
+            >
+              <span className="font-bold">{t('matches.twinPick')}</span>
+              <span className="block text-[10px] opacity-80">{t('matches.twinPickHint')}</span>
+            </button>
+          </div>
 
           {customFormations.length > 0 && (
             <div>

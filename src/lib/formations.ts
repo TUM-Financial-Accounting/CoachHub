@@ -3,26 +3,50 @@ import { PositionSlot } from '../types/models';
 export const DEFAULT_FORMATION = '4-4-2';
 
 // Digits sum to the outfield players, so 11v11, 9v9 and 7v7 names never collide.
-// Twin formations (7v7 "Zwillingsspiel": the squad plays two 7v7 games on two fields at once) carry a prefix.
+// Twin (7v7 "Zwillingsspiel"): the squad splits into two teams that play at once, one per field,
+// each in its own 7v7 formation. Stored as `Twin <field A>/<field B>`, or `Twin <both>` when they match.
 export const TWIN_PREFIX = 'Twin ';
-const TWIN_BASES = ['2-3-1', '3-2-1', '3-1-2', '2-1-2-1'] as const;
+export const SEVEN_A_SIDE = ['2-3-1', '3-2-1', '3-1-2', '2-2-2', '2-1-2-1'] as const;
 
 export const FORMATION_GROUPS = [
   { labelKey: 'matches.fourDefenders',  formations: ['4-4-2', '4-3-3', '4-2-3-1', '4-3-2-1', '4-1-4-1', '4-1-2-1-2', '4-4-2 DM'] },
   { labelKey: 'matches.threeDefenders', formations: ['3-5-2', '3-4-3', '3-4-1-2'] },
   { labelKey: 'matches.fiveDefenders',  formations: ['5-3-2', '5-4-1'] },
   { labelKey: 'matches.nineASide',      formations: ['3-2-3', '3-3-2', '2-3-3', '4-3-1'] },
-  { labelKey: 'matches.sevenASide',     formations: ['2-3-1', '3-2-1', '3-1-2', '2-2-2', '2-1-2-1'] },
-  { labelKey: 'matches.twinASide',      formations: TWIN_BASES.map(b => `${TWIN_PREFIX}${b}`) },
+  { labelKey: 'matches.sevenASide',     formations: [...SEVEN_A_SIDE] },
 ] as const;
+
+// Formations a tactic can describe: one field each.
+export const ALL_FORMATIONS: readonly string[] = FORMATION_GROUPS.flatMap(g => g.formations);
+
+export type TwinField = 'A' | 'B';
 
 export const isTwinFormation = (name: string | undefined | null): boolean => !!name && name.startsWith(TWIN_PREFIX);
 
 // Twin slot ids are `a-…` for field A and `b-…` for field B.
-export const twinFieldOf = (slotId: string): 'A' | 'B' => (slotId.startsWith('b-') ? 'B' : 'A');
+export const twinFieldOf = (slotId: string): TwinField => (slotId.startsWith('b-') ? 'B' : 'A');
 
-// Formations a tactic can describe: one field each, so twin formations are left out.
-export const ALL_FORMATIONS: readonly string[] = FORMATION_GROUPS.flatMap(g => g.formations).filter(f => !isTwinFormation(f));
+const isSevenASide = (name: string): boolean => (SEVEN_A_SIDE as readonly string[]).includes(name);
+
+/** The 7v7 formation of each field, or null when `name` is not a valid twin formation. */
+export function twinFormations(name: string | undefined | null): { A: string; B: string } | null {
+  if (!isTwinFormation(name)) return null;
+  const [a, b = a] = name!.slice(TWIN_PREFIX.length).split('/').map(part => part.trim());
+  return isSevenASide(a) && isSevenASide(b) ? { A: a, B: b } : null;
+}
+
+export const twinName = (a: string, b: string): string => `${TWIN_PREFIX}${a === b ? a : `${a}/${b}`}`;
+
+/** Slot layout of a built-in formation (twin included), or undefined for custom ones. */
+export function formationSlots(name: string | undefined | null): PositionSlot[] | undefined {
+  const twin = twinFormations(name);
+  if (twin) {
+    return (['A', 'B'] as const).flatMap(field =>
+      FORMATIONS[twin[field]].map(slot => ({ ...slot, id: `${field.toLowerCase()}-${slot.id}` })),
+    );
+  }
+  return name ? FORMATIONS[name] : undefined;
+}
 
 export const FORMATIONS: Record<string, PositionSlot[]> = {
   '4-4-2': [
@@ -163,9 +187,3 @@ export const FORMATIONS: Record<string, PositionSlot[]> = {
     { id: 'st', position: 'ST', x: 50, y: 22 },
   ],
 };
-
-for (const base of TWIN_BASES) {
-  FORMATIONS[`${TWIN_PREFIX}${base}`] = (['a', 'b'] as const).flatMap(field =>
-    FORMATIONS[base].map(slot => ({ ...slot, id: `${field}-${slot.id}` })),
-  );
-}
