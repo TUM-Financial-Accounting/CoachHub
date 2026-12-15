@@ -23,7 +23,7 @@ import { PlayerService, MatchService, FormationService } from "../services";
 import CustomFormationModal from './CustomFormationModal';
 import MatchSubstitutions from './MatchSubstitutions';
 import { DEFAULT_MATCH_MINUTES } from '../lib/minutes';
-import { DEFAULT_FORMATION, FORMATIONS, FORMATION_GROUPS } from '../lib/formations';
+import { DEFAULT_FORMATION, FORMATIONS, FORMATION_GROUPS, isTwinFormation, twinFieldOf } from '../lib/formations';
 import { PLAYER_STATUS } from '../lib/domain';
 import { isPast, parseLocalDate, todayISO } from '../lib/dates';
 import { LastEdited } from './LastEdited';
@@ -382,6 +382,16 @@ useEffect(() => {
     return FORMATIONS[DEFAULT_FORMATION];
   }, [currentFormation, customFormations]);
 
+  // A twin formation is two 7v7 games at once: one pitch per field, each with its own seven slots.
+  const pitches = useMemo(() => {
+    if (!isTwinFormation(currentFormation)) return [{ key: 'main', label: '', slots: activeSlots as PositionSlot[] }];
+    return (['A', 'B'] as const).map(field => ({
+      key: field,
+      label: t('matches.twinField', { field }),
+      slots: (activeSlots as PositionSlot[]).filter(slot => twinFieldOf(slot.id) === field),
+    }));
+  }, [activeSlots, currentFormation, t]);
+
   const formationSourceLabel = (s: FormationSource): string => {
     switch (s.kind) {
       case 'saved': return t('matches.savedStrategy');
@@ -690,14 +700,19 @@ useEffect(() => {
         <div className="col-span-12 lg:col-span-9">
           <div className="p-8 bg-gradient-to-br from-emerald-900 to-emerald-950 border border-emerald-900/50 rounded-xl shadow-2xl relative overflow-y-auto lg:overflow-hidden" style={{ minHeight: 'min(848px, calc(100vh - 200px))' }}>
             <div className="absolute inset-0 opacity-20 pointer-events-none" style={{ backgroundImage: 'repeating-linear-gradient(90deg, transparent, transparent 49px, #fff 50px)' }}></div>
-            <div className="absolute inset-8 border-2 border-emerald-400/20 rounded-lg pointer-events-none">
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-24 border-2 border-emerald-400/20 border-t-0 rounded-b-lg"></div>
-              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-48 h-24 border-2 border-emerald-400/20 border-b-0 rounded-t-lg"></div>
-              <div className="absolute top-1/2 left-0 right-0 h-0 border-t-2 border-emerald-400/20"></div>
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 border-2 border-emerald-400/20 rounded-full"></div>
-            </div>
-            <div className="absolute inset-8">
-              {activeSlots.map((slot: PositionSlot) => <PositionSlotComponent key={slot.id} slot={slot} player={lineup.get(slot.id) || null} onDrop={handleDropToField} onRemove={handleRemoveFromField} onClick={() => { const p = lineup.get(slot.id); if (p && matchDetails) { setSelectedPlayer(p); setSelectedPlayerPerformance(getMatchRating(matchDetails.id, p.id)); } }} readOnly={isLocked} />)}
+            <div className={`absolute inset-8 grid gap-8 ${pitches.length > 1 ? 'grid-rows-2 md:grid-rows-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+              {pitches.map(pitch => (
+                <div key={pitch.key} className="relative">
+                  <div className="absolute inset-0 border-2 border-emerald-400/20 rounded-lg pointer-events-none">
+                    <div className={`absolute top-0 left-1/2 -translate-x-1/2 ${pitches.length > 1 ? 'w-28 h-16' : 'w-48 h-24'} border-2 border-emerald-400/20 border-t-0 rounded-b-lg`}></div>
+                    <div className={`absolute bottom-0 left-1/2 -translate-x-1/2 ${pitches.length > 1 ? 'w-28 h-16' : 'w-48 h-24'} border-2 border-emerald-400/20 border-b-0 rounded-t-lg`}></div>
+                    <div className="absolute top-1/2 left-0 right-0 h-0 border-t-2 border-emerald-400/20"></div>
+                    <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${pitches.length > 1 ? 'w-20 h-20' : 'w-32 h-32'} border-2 border-emerald-400/20 rounded-full`}></div>
+                  </div>
+                  {pitch.label && <p className="absolute top-2 left-3 text-[10px] font-bold uppercase tracking-widest text-emerald-200/70">{pitch.label}</p>}
+                  {pitch.slots.map((slot: PositionSlot) => <PositionSlotComponent key={slot.id} slot={slot} player={lineup.get(slot.id) || null} onDrop={handleDropToField} onRemove={handleRemoveFromField} onClick={() => { const p = lineup.get(slot.id); if (p && matchDetails) { setSelectedPlayer(p); setSelectedPlayerPerformance(getMatchRating(matchDetails.id, p.id)); } }} readOnly={isLocked} />)}
+                </div>
+              ))}
             </div>
             <div className="absolute top-6 right-6 bg-black/40 backdrop-blur-md rounded-lg px-4 py-2 border border-white/10">
               <p className="text-[10px] text-white/50 uppercase tracking-widest">{t('matches.starters')}</p>

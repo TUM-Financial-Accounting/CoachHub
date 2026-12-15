@@ -56,9 +56,16 @@ ADMIN_ACCESS_CODE=<second secret>     # required to open the admin area; without
 FRONTEND_URL=http://localhost:5173    # optional, defaults shown
 UPLOAD_DIR=/path/to/persistent/volume # optional — where uploaded media is stored
                                       # (defaults to backend/static/uploads)
+EXTRA_CORS_ORIGINS=                   # optional, comma-separated exact origins besides FRONTEND_URL
+MAX_BODY_BYTES=10485760               # optional, request body limit (uploads: 100 MB)
+ENABLE_API_DOCS=                      # optional; /docs is on by default only when FRONTEND_URL is not https
 
-# Email (all optional). With none of these set, verification and password-reset
-# links are printed to the API console instead of being sent.
+REQUIRE_EMAIL_VERIFICATION=           # optional; 1 = new accounts must verify their email
+                                      # (only takes effect with a mail provider below; leave off
+                                      # while the sender is a test address such as onboarding@resend.dev)
+
+# Email (all optional). With none set, a local (http) setup prints the links to
+# the API console; a deployed (https) setup sends and logs nothing.
 RESEND_API_KEY=<resend api key>       # preferred: Resend HTTP API
 RESEND_FROM="CoachHub <onboarding@resend.dev>"
 SMTP_HOST=<smtp host>                 # fallback: plain SMTP
@@ -104,6 +111,7 @@ python seed.py                                # refuses to run if the demo accou
 python seed.py --reset                        # delete the demo coach's data first, then re-seed
 python seed.py --email me@example.com         # seed another account; created (password prompt) if missing
 python seed.py --email me@example.com --reset # wipe that account's data and re-seed (asks you to type the email)
+python seed.py --allow-remote                 # needed when DATABASE_URL is not on this machine
 ```
 
 An existing account is seeded only while it has no seasons; with data in it,
@@ -170,7 +178,7 @@ Alternatively call `POST /register` via the interactive API docs at `/docs`.
 | PostgreSQL | Relational database |
 | Pydantic | Request / response validation |
 | passlib + bcrypt | Password hashing |
-| python-jose | JWT signing and verification |
+| PyJWT | JWT signing and verification |
 | python-multipart | File upload support |
 | python-dotenv | Loads `backend/.env` |
 | cryptography | Fernet encryption for stored Google refresh tokens |
@@ -439,8 +447,10 @@ Railway dashboard, so the settings below are the contract the code expects.
   the service will crash-loop rather than start with a default.
 - `FRONTEND_URL` drives CORS *and* the login cookie flags: an `https://` value
   is treated as a cross-origin deploy, which switches the cookie to
-  `SameSite=None; Secure`. CORS additionally allows any `*.railway.app` origin
-  via a regex.
+  `SameSite=None; Secure`. CORS allows exactly `FRONTEND_URL` (plus the local
+  dev ports and `EXTRA_CORS_ORIGINS`) — no wildcard, since anyone can host a
+  `*.railway.app` site. `/docs` and `/openapi.json` are off on an https deploy
+  unless `ENABLE_API_DOCS=1`.
 - `UPLOAD_DIR` **must** point at a mounted volume. The container filesystem is
   ephemeral, so with the default (`backend/static/uploads`) every uploaded
   player photo and vision PDF disappears on the next redeploy.
@@ -453,11 +463,14 @@ Railway dashboard, so the settings below are the contract the code expects.
 | Setting | Value |
 |---|---|
 | Build | `npm run build` |
-| Start command | `npm start` (`npx serve -s dist -l $PORT`) |
+| Start command | `npm start` (`serve -s dist -l $PORT`, pinned in `dependencies`) |
 | Required env | `VITE_API_URL` — the backend service's public URL |
 
 `VITE_API_URL` is baked in at **build** time, not read at runtime — changing it
-requires a rebuild, not just a restart.
+requires a rebuild, not just a restart. The build also writes `dist/serve.json`
+(see `vite.config.ts`) with the Content-Security-Policy and other security
+headers; the CSP names the API origin from `VITE_API_URL`, so a wrong value
+there shows up as blocked requests in the browser console.
 
 **Schema changes.** There is no migration tool. New tables are created by
 `Base.metadata.create_all()` at startup, and new *columns* on existing tables
@@ -547,11 +560,24 @@ Sessions reference exercises from three library layers:
 
 ### Authentication
 
-Login and registration are handled by the FastAPI backend (`/login`, `/register`). Passwords are hashed with bcrypt, and a successful login sets an HttpOnly JWT cookie (the token is also returned for header-based auth). The frontend stores an `isAuthenticated` flag in `localStorage` for session persistence across page reloads.
+Login and registration are handled by the FastAPI backend (`/login`, `/register`). Passwords are hashed with bcrypt (minimum 8 characters), and a successful login sets an HttpOnly JWT cookie (the token is also returned for header-based auth; JWTs are signed with PyJWT). The frontend stores an `isAuthenticated` flag in `localStorage` for session persistence across page reloads.
+
+- Emails are stored lowercase and looked up case-insensitively, so `Coach@x.de` and `coach@x.de` are one account.
+- With `REQUIRE_EMAIL_VERIFICATION=1` and a mail provider, new accounts must verify their email before logging in. A team invite can only be taken by a verified account (accounts are verified on sign-up while the setting is off).
+- Rate limits key on the client address from the last `X-Forwarded-For` entry (set by Railway's proxy), so one guessing client cannot lock the owner out elsewhere.
+- Reset and verification tokens are stored as SHA-256 hashes.
+- `/login`, `/register`, `/forgot-password`, `/reset-password` and `/verify-email` are rate limited per IP (and per email for login/forgot), in memory (`rate_limit.py`).
+- When both the `Authorization` header and the cookie are present, the header wins. A write that relies on the cookie alone must come from an allowed `Origin` (`http_guard.py`).
+- Security events (logins, failures, invites, deletions, admin unlock) go to the `coachhub.security` logger.
 
 ### Media Uploads
 
 Images and videos can be attached to Basics, Principles, and Exercises. Files are uploaded via `POST /upload`, saved to `static/uploads/`, and served as static assets by FastAPI at `/static/uploads/<filename>`.
+
+- The file's first bytes must match its extension, and uploads are capped at 100 MB.
+- Served uploads carry `nosniff` and a sandboxing CSP, so a file can never run as a page.
+- Every stored media field (`media_url`, `diagram_url`, `image_url`, feedback `screenshot_urls`) must point at such an upload (or a legacy inline `data:image/…`); other URLs are refused with 400.
+- Saved match lineups keep only display fields (name, number, position, photo) of the team owner's own players; older lineups are cleaned once at startup.
 
 ### Data Conventions
 
@@ -568,8 +594,10 @@ Honest list of the sharp edges, for whoever picks this up next.
 |---|---|
 | Logout | The JWT blacklist is an in-memory `set()` in `security.py`. It empties on restart and is not shared across workers, so a logged-out token becomes valid again after a redeploy. Move it to Redis. |
 | Tokens | 4-hour access tokens, no refresh tokens. Coaches get logged out mid-session; shortening the window makes that worse. |
-| Email verification | Registration sets `is_verified=True` unconditionally (`main.py`), so the verification email is informational only. This is a deployment gap — there was no DNS for a sending domain — not a design decision. Re-enable by removing that flag. |
-| Rate limiting | None. `/login` and `/forgot-password` are unbounded and brute-forceable. |
+| Email verification | Off unless `REQUIRE_EMAIL_VERIFICATION=1` (and a mail provider) is set. While off, sign-up still answers "Email already registered", which tells a visitor that an address has an account. |
+| Rate limiting | In memory per worker (`rate_limit.py`), like the token blacklist: resets on restart and is not shared across workers. |
+| Token storage | The JWT is mirrored in `localStorage` for header auth, because frontend and backend are separate `*.railway.app` sites and a cookie-only session would be blocked as third-party by Safari/Firefox. The CSP limits what injected script could do; a shared custom domain would allow cookie-only auth. |
+| Git history | Uploaded PDFs that were once committed under `backend/static/uploads/` are untracked now but remain in the history. |
 | Isolation | Ownership is enforced correctly but by hand at every endpoint (see Authorization Model). A scoped-session dependency or Postgres row-level security would make it structural. |
 | Migrations | No Alembic. Column additions go in `_ensure_columns()`, which is Postgres-only and fails silently. |
 | Data model | Multi-value fields (`selected_players`, `selected_exercises`, `linked_tactics`, `linked_basics`, `linked_principles`, `equipment`) are comma-separated strings, not join tables. They cannot be queried or joined on. |
@@ -581,12 +609,6 @@ Honest list of the sharp edges, for whoever picks this up next.
 | Tests | Frontend logic and a backend `pytest` suite on SQLite (see Testing). No component tests, no CI. |
 | Timestamps | `DateTime` columns are naive UTC (`models.utcnow()`). Switching to timezone-aware values needs a migration of stored rows. |
 | Monitoring | No error tracking or CI gate in front of deploys. |
-
-One concrete bug worth knowing about: `create_player` (`backend/main.py`) looks
-up `item.team_id` **without** a `coach_id` filter, unlike every other endpoint.
-A coach can attach a newly created player to another coach's team. Reads are
-filtered by `coach_id`, so the other coach never sees the player — but the
-assignment row is written. Add the filter.
 
 ---
 

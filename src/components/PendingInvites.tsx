@@ -47,7 +47,7 @@ export function PendingInvites() {
           <Mail size={18} className="text-primary shrink-0 hidden sm:block" />
           <p className="flex-1 text-sm text-foreground">
             {t('sharing.inviteBanner', {
-              name: invite.invitedBy,
+              name: invite.invitedByEmail && invite.invitedByEmail !== invite.invitedBy ? `${invite.invitedBy} (${invite.invitedByEmail})` : invite.invitedBy,
               team: invite.seasonName ? `${invite.teamName} · ${invite.seasonName}` : invite.teamName,
             })}
           </p>

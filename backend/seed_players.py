@@ -107,12 +107,12 @@ if __name__ == "__main__":
     try:
         user = db.query(User).filter(User.email == DEMO_EMAIL).first()
         if not user:
-            print(f"Demo user '{DEMO_EMAIL}' not found. Run seed_demo.py first.")
+            print(f"Demo user '{DEMO_EMAIL}' not found. Run seed.py first.")
         else:
             teams = db.query(Team).filter(Team.coach_id == user.id).all()
             seasons = db.query(Season).filter(Season.coach_id == user.id).order_by(Season.created_at).all()
             if not teams or not seasons:
-                print("Teams or seasons not found. Run seed_demo.py first.")
+                print("Teams or seasons not found. Run seed.py first.")
             else:
                 # Reconstruct seasons_and_teams mapping by matching team.season_id
                 st_mapping = []

@@ -10,6 +10,7 @@ fixtures, and calendar events.
     python seed.py                        # seed the demo account
     python seed.py --reset                # delete the demo coach's data first, then re-seed
     python seed.py --email me@test.com    # seed another account (created if missing)
+    python seed.py --allow-remote         # required when DATABASE_URL is not on this machine
 
 An existing account is only seeded while it has no seasons; with data in it,
 --reset is required and, for any account but the demo one, the email must be
@@ -451,5 +452,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Seed demo data into a CoachHub account.")
     parser.add_argument("--email", default=DEMO_EMAIL, help=f"account to seed (default {DEMO_EMAIL}); created if missing")
     parser.add_argument("--reset", action="store_true", help="delete the account's existing data first")
+    parser.add_argument("--allow-remote", action="store_true", help="seed a database that is not on this machine")
     args = parser.parse_args()
+    url = database.engine.url
+    if url.get_backend_name() != "sqlite" and url.host not in ("localhost", "127.0.0.1", "::1") and not args.allow_remote:
+        sys.exit(f"Refusing to seed {url.host}: not a local database. Pass --allow-remote if that is really meant.")
     seed(reset=args.reset, email=args.email)

@@ -15,13 +15,22 @@ def test_frontend_url_is_normalised(raw, expected):
     assert config.normalize_frontend_url(raw) == expected
 
 
-def test_without_a_provider_the_link_is_logged(monkeypatch, caplog):
+def test_without_a_provider_the_link_is_logged_locally(monkeypatch, caplog):
+    monkeypatch.setattr(config, "RESEND_API_KEY", "")
+    monkeypatch.setattr(config, "SMTP_HOST", "")
+    monkeypatch.setattr(config, "FRONTEND_URL", "http://localhost:5173")
+    with caplog.at_level(logging.WARNING, logger="email_service"):
+        assert email_service.send_reset_password_email("c@x", "tok123") is True
+    assert "Reset Link: http://localhost:5173/?token=tok123" in caplog.text
+
+
+def test_a_deployed_server_without_a_provider_never_logs_the_link(monkeypatch, caplog):
     monkeypatch.setattr(config, "RESEND_API_KEY", "")
     monkeypatch.setattr(config, "SMTP_HOST", "")
     monkeypatch.setattr(config, "FRONTEND_URL", "https://coachhub.app")
-    with caplog.at_level(logging.WARNING, logger="email_service"):
-        assert email_service.send_reset_password_email("c@x", "tok123") is True
-    assert "Reset Link: https://coachhub.app/?token=tok123" in caplog.text
+    with caplog.at_level(logging.DEBUG, logger="email_service"):
+        assert email_service.send_reset_password_email("c@x", "tok123") is False
+    assert "tok123" not in caplog.text
 
 
 def test_resend_is_preferred_and_gets_the_full_message(monkeypatch):

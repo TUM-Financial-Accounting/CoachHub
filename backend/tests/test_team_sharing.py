@@ -168,3 +168,31 @@ def test_custom_formations_follow_the_team_owner(make_coach):
     assert c.get("/custom_formations", params={"team_id": team_id}).status_code == 404
     assert b.get("/match/suggested-formation", params={"team_id": team_id}).status_code == 200
     assert c.get("/match/suggested-formation", params={"team_id": team_id}).status_code == 404
+
+
+def test_an_unverified_account_cannot_take_an_invite(make_coach, db):
+    a, b = make_coach("a@x"), make_coach("b@x")
+    invite = a.post(f"/teams/{a.team['id']}/invites", json={"email": "b@x"}).json()
+    db.query(models.User).filter_by(email="b@x").update({"is_verified": False})
+    db.commit()
+    assert b.get("/invites").json() == []
+    assert b.post(f"/invites/{invite['id']}/accept").status_code == 404
+
+
+def test_invites_show_the_inviter_address_and_are_capped(make_coach):
+    a, b = make_coach("a@x"), make_coach("b@x")
+    a.post(f"/teams/{a.team['id']}/invites", json={"email": "b@x"})
+    [shown] = b.get("/invites").json()
+    assert shown["invited_by_email"] == "a@x"
+    codes = [a.post(f"/teams/{a.team['id']}/invites", json={"email": f"p{i}@x"}).status_code for i in range(20)]
+    assert codes[-1] == 429 and codes[:19] == [200] * 19
+
+
+def test_members_do_not_see_each_others_addresses(make_coach):
+    a, b, c = (make_coach(e) for e in ("a@x", "b@x", "c@x"))
+    _share(a, b)
+    _share(a, c)
+    seen = {m["user_id"]: m["email"] for m in b.get(f"/teams/{a.team['id']}/members").json()["members"]}
+    assert seen == {a.id: "a@x", b.id: "b@x", c.id: None}
+    owner_view = {m["user_id"]: m["email"] for m in a.get(f"/teams/{a.team['id']}/members").json()["members"]}
+    assert owner_view[c.id] == "c@x"

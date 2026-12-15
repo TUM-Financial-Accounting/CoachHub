@@ -38,9 +38,9 @@ def test_library_crud_and_isolation(make_coach, resource):
 def test_tactic_update_without_diagram_keeps_the_stored_one(make_coach):
     a = make_coach("a@x")
     tactic = a.post("/tactics", json={"name": "Low Block", "formation": "5-4-1", "description": "Sit deep",
-                                      "diagram_url": "/static/uploads/d.png"}).json()
+                                      "diagram_url": "/static/uploads/00000000-0000-4000-8000-00000000000d.png"}).json()
     a.put(f"/tactics/{tactic['id']}", json={"name": "Low Block", "formation": "5-4-1", "description": "Deeper"})
-    assert a.get("/tactics").json()[0]["diagram_url"] == "/static/uploads/d.png"
+    assert a.get("/tactics").json()[0]["diagram_url"] == "/static/uploads/00000000-0000-4000-8000-00000000000d.png"
 
 
 def test_client_supplied_tactic_id_is_kept(make_coach):

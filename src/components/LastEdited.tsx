@@ -5,11 +5,13 @@ import { SharingService } from '../services';
 import { LastEdit, TeamMember } from '../types/models';
 import { useTeam } from '../contexts/TeamContext';
 import { getStoredUserEmail } from '../lib/utils';
+import { onSessionClear } from '../lib/session';
 
 // One members request per team and session; the members dialog refreshes it, a missing writer refetches once.
 const membersCache = new Map<string, TeamMember[]>();
 const missedWriters = new Map<string, Set<string>>();
 const listeners = new Set<() => void>();
+onSessionClear(() => { membersCache.clear(); missedWriters.clear(); });
 
 export function rememberMembers(teamId: string, members: TeamMember[]) {
   membersCache.set(teamId, members);

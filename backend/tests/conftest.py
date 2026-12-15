@@ -37,6 +37,7 @@ def _foreign_keys_on(dbapi_conn, _):
 import main  # noqa: E402
 import models  # noqa: E402
 import security  # noqa: E402
+import rate_limit  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -44,6 +45,7 @@ def fresh_db():
     database.engine.dispose()
     models.Base.metadata.drop_all(bind=database.engine)
     models.Base.metadata.create_all(bind=database.engine)
+    rate_limit.reset()
     yield
 
 
@@ -65,7 +67,7 @@ class Coach:
         self.client = client
         self.email = email
         session = database.SessionLocal()
-        user = models.User(email=email, password=security.get_password_hash("pw"), full_name=email)
+        user = models.User(email=email, password=security.get_password_hash("pw"), full_name=email, is_verified=True)
         session.add(user)
         session.commit()
         self.id = user.id

@@ -32,7 +32,7 @@ def test_photo_position_is_saved_and_resets_when_photo_is_replaced(make_coach):
     coach = make_coach("a@x")
     player = coach.player()
     url = f"/players/{player['id']}"
-    profile = {**player, "image_url": "/static/uploads/portrait.jpg"}
+    profile = {**player, "image_url": "/static/uploads/00000000-0000-4000-8000-000000000001.jpg"}
     position = {"image_position_x": 0, "image_position_y": 25}
 
     assert coach.put(url, json={**profile, **position}).status_code == 200
@@ -42,7 +42,7 @@ def test_photo_position_is_saved_and_resets_when_photo_is_replaced(make_coach):
     rows = coach.get("/players", params={"team_id": coach.team["id"]}).json()
     assert {key: rows[0][key] for key in position} == position
 
-    replacement = coach.put(url, json={**profile, "image_url": "/static/uploads/new.jpg"}).json()
+    replacement = coach.put(url, json={**profile, "image_url": "/static/uploads/00000000-0000-4000-8000-000000000002.jpg"}).json()
     assert all(replacement[key] is None for key in position)
 
 

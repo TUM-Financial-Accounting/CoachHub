@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { intensityMeta, statusStyle, perfStyle, phaseLabelKeys, emptyPlayer, emptyExercise, EQUIPMENT_OPTIONS, equipmentKey } from './domain';
-import { ALL_FORMATIONS, FORMATIONS, DEFAULT_FORMATION } from './formations';
+import { ALL_FORMATIONS, FORMATIONS, FORMATION_GROUPS, DEFAULT_FORMATION } from './formations';
 
 describe('intensityMeta', () => {
   it('falls back to Medium for unknown or missing values', () => {
@@ -48,7 +48,8 @@ describe('empty forms', () => {
 describe('formations', () => {
   it('has coordinates for every formation the pickers offer', () => {
     for (const name of ALL_FORMATIONS) expect(FORMATIONS[name], name).toBeDefined();
-    expect(Object.keys(FORMATIONS).sort()).toEqual([...ALL_FORMATIONS].sort());
+    const offered = FORMATION_GROUPS.flatMap(g => [...g.formations]);
+    expect(Object.keys(FORMATIONS).sort()).toEqual(offered.sort());
     expect(ALL_FORMATIONS).toContain(DEFAULT_FORMATION);
   });
 });

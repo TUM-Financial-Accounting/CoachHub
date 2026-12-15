@@ -1,3 +1,4 @@
+import os
 from datetime import date, timedelta
 
 import models
@@ -66,27 +67,70 @@ def test_clone_team_into_another_season(make_coach):
     assert make_coach("b@x").post(f"/teams/{a.team['id']}/clone", params={"target_season_id": next_season["id"]}).status_code == 404
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 8
+
+
 def test_upload_accepts_media_and_rejects_other_types(make_coach, client):
     a = make_coach("a@x")
-    res = a.post("/upload", files={"file": ("photo.PNG", b"\x89PNG\r\n", "image/png")})
+    res = a.post("/upload", files={"file": ("photo.PNG", PNG, "image/png")})
     assert res.status_code == 200
     url = res.json()["url"]
     assert url.startswith("/static/uploads/") and url.endswith(".png")
-    assert client.get(url).content == b"\x89PNG\r\n"
+    served = client.get(url)
+    assert served.content == PNG
+    assert served.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in served.headers["content-security-policy"]
 
     assert a.post("/upload", files={"file": ("page.html", b"<script>", "text/html")}).status_code == 400
-    assert client.post("/upload", files={"file": ("photo.png", b"x", "image/png")}).status_code == 401
+    assert a.post("/upload", files={"file": ("page.png", b"<html><script>", "image/png")}).status_code == 400
+    assert a.post("/upload", files={"file": ("doc.pdf", b"%PDF-1.7\n", "application/pdf")}).status_code == 200
+    assert client.post("/upload", files={"file": ("photo.png", PNG, "image/png")}).status_code == 401
 
 
-def test_visions_list_create_delete(make_coach):
+def test_upload_size_is_capped(make_coach, monkeypatch):
+    import main
+    a = make_coach("a@x")
+    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1024)
+    assert a.post("/upload", files={"file": ("big.png", PNG + b"\0" * 2048, "image/png")}).status_code == 413
+    assert not [f for f in os.listdir(main.UPLOAD_DIR) if f.endswith(".png") and os.path.getsize(os.path.join(main.UPLOAD_DIR, f)) > 1024]
+
+
+def test_oversized_json_bodies_are_refused(make_coach):
+    a = make_coach("a@x")
+    res = a.client.post("/players", content=b"{" + b" " * (11 * 1024 * 1024) + b"}",
+                        headers={**a.headers, "Content-Type": "application/json"})
+    assert res.status_code == 413
+
+
+def test_visions_only_name_uploaded_files(make_coach, tmp_path):
+    import main
     a = make_coach("a@x")
     b = make_coach("b@x")
-    vision = a.post("/visions", json={"title": "Club philosophy", "filename": "plan.pdf"}).json()
+    outside = tmp_path / "keep.txt"
+    outside.write_text("x")
+    for name in ("plan.pdf", f"../{outside.name}", "../../main.py", f"{'0' * 8}-0000-0000-0000-{'0' * 12}.html"):
+        assert a.post("/visions", json={"title": "x", "filename": name}).status_code == 400
+
+    url = a.post("/upload", files={"file": ("plan.pdf", b"%PDF-1.7\n", "application/pdf")}).json()["url"]
+    name = url.rsplit("/", 1)[1]
+    vision = a.post("/visions", json={"title": "Club philosophy", "filename": name}).json()
     assert [v["title"] for v in a.get("/visions").json()] == ["Club philosophy"]
     assert b.get("/visions").json() == []
     assert b.delete(f"/visions/{vision['id']}").status_code == 404
     assert a.delete(f"/visions/{vision['id']}").status_code == 200
     assert a.get("/visions").json() == []
+    assert not os.path.exists(os.path.join(main.UPLOAD_DIR, name))
+    assert outside.exists()
+
+
+def test_cross_site_cookie_writes_are_refused(client):
+    client.cookies.set("access_token", "x")
+    try:
+        res = client.post("/logout", headers={"Origin": "https://evil.example"})
+        assert res.status_code == 403
+        assert client.post("/logout", headers={"Origin": "http://localhost:5173"}).status_code == 200
+    finally:
+        client.cookies.clear()
 
 
 def test_google_calendar_reports_not_configured(make_coach):

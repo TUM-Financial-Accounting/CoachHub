@@ -405,14 +405,14 @@ if __name__ == "__main__":
     try:
         user = db.query(User).filter(User.email == DEMO_EMAIL).first()
         if not user:
-            print(f"Demo user '{DEMO_EMAIL}' not found. Run seed_demo.py first.")
+            print(f"Demo user '{DEMO_EMAIL}' not found. Run seed.py first.")
         else:
             team      = db.query(Team).filter(Team.coach_id == user.id).first()
             seasons   = db.query(Season).filter(Season.coach_id == user.id).order_by(Season.created_at).all()
             players   = db.query(Player).filter(Player.coach_id == user.id).all()
             exercises = db.query(Exercise).filter(Exercise.coach_id == user.id).all()
             if not team or not seasons or not players:
-                print("Team / seasons / players not found. Run seed_demo.py first.")
+                print("Team / seasons / players not found. Run seed.py first.")
             else:
                 player_ids   = [p.id for p in players]
                 exercise_ids = [e.id for e in exercises]

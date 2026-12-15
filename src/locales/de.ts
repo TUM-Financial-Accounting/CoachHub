@@ -504,6 +504,8 @@ export const de: TranslationDict = {
     threeDefenders: '3 Abwehrspieler',
     fiveDefenders: '5 Abwehrspieler',
     sevenASide: '7er-Fußball (Jugend)',
+    twinASide: '7er Twin (2 Felder)',
+    twinField: 'Feld {{field}}',
     nineASide: '9er-Fußball (Jugend)',
     locationHome: 'Heim',
     confirmLineupTitle: 'Aufstellung bestätigen',

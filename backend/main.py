@@ -3,6 +3,7 @@ load_dotenv()
 
 from datetime import date, datetime, timedelta
 from typing import Optional
+from urllib.parse import urlsplit
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Response, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -10,13 +11,15 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
-import models, schemas, database, security, email_service, google_calendar, recurrence, team_library
+import models, schemas, database, security, email_service, google_calendar, recurrence, team_library, http_guard
 from constants import DEFAULT_FORMATION, DEFAULT_MATCH_MINUTES, DEFAULT_SEASON_ID, EVENT_ASSIST, EVENT_GOAL, FEEDBACK_STATUS_NEW, FEEDBACK_STATUS_RESOLVED, INVITE_PENDING, INVITE_VALID_DAYS, ROLE_COACH, TEAM_AREAS
-import uuid, os, shutil, secrets, logging, sys
+import json, uuid, os, re, secrets, logging, sys
+import rate_limit
 
 # stdout, so Railway doesn't flag every line as an error.
 logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("coachhub")
+security_log = logging.getLogger("coachhub.security")
 
 models.Base.metadata.create_all(bind=database.engine)
 
@@ -89,7 +92,13 @@ UPLOAD_DIR = os.environ.get("UPLOAD_DIR") or os.path.join(STATIC_DIR, "uploads")
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
-app = FastAPI()
+# The interactive docs map every route, admin ones included: on only for local work or when asked for.
+_docs = os.environ.get("ENABLE_API_DOCS", "").lower() in ("1", "true", "yes") or not os.environ.get("FRONTEND_URL", "http://").strip().startswith("https")
+app = FastAPI(
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
 
 # Allow Railway frontend URL via env variable, plus localhost for dev
 frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:5173").strip().rstrip("/")
@@ -104,11 +113,23 @@ origins = [
     frontend_url
 ]
 
-# Add a wildcard for any railway app to help with initial deployment
+# Exact origins only: a pattern such as *.railway.app would trust every site anyone can host there.
+origins += [o.strip().rstrip("/") for o in os.environ.get("EXTRA_CORS_ORIGINS", "").split(",") if o.strip()]
+
+MAX_UPLOAD_BYTES = 100 * http_guard.MB
+# Added before CORS so CORS stays the outer layer and its headers reach the 403/413 answers too.
+app.add_middleware(
+    http_guard.RequestGuard,
+    allowed_origins=origins,
+    frontend_origins=origins,
+    body_limit=int(os.environ.get("MAX_BODY_BYTES") or 2 * http_guard.MB),
+    # Multipart framing adds a little on top of the file itself.
+    upload_limit=MAX_UPLOAD_BYTES + http_guard.MB,
+    upload_prefix="/static/uploads/",
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"https://.*\.railway\.app", # This allows any railway subdomain
-    allow_origins=origins, 
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -121,18 +142,17 @@ app.mount("/static/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # --- AUTH HELPER (Reading from Cookie) ---
+def _bearer_token(request: Request) -> Optional[str]:
+    auth_header = request.headers.get("Authorization") or ""
+    return auth_header[7:].strip() or None if auth_header.startswith("Bearer ") else None
+
 def get_current_user(request: Request, db: Session = Depends(database.get_db)):
-    # Look for 'access_token' in cookies or Authorization header
-    token = request.cookies.get("access_token")
-    if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ")[1]
-            
+    # The header wins over the cookie, so a cookie planted by another site cannot switch the account.
+    token = _bearer_token(request) or request.cookies.get("access_token")
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-        
-    payload = security.decode_access_token(token)
+
+    payload = security.decode_session_token(token)
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
         
@@ -207,10 +227,28 @@ def team_owner(db: Session, team_id: Optional[str]) -> Optional[models.User]:
     team = db.get(models.Team, team_id) if team_id else None
     return db.get(models.User, team.coach_id) if team and team.coach_id else None
 
-def require_member_season(team: models.Team, season_id: Optional[str], user: models.User) -> None:
-    """A co-coach writes only into the shared team's own season."""
-    if team.coach_id != user.id and season_id not in (None, team.season_id):
+def require_owned_season(db: Session, coach_id: str, season_id: Optional[str]) -> None:
+    """A season id from the client must be one of the coach's own (or the legacy shared default)."""
+    if season_id in (None, DEFAULT_SEASON_ID):
+        return
+    if not db.query(models.Season.id).filter(models.Season.id == season_id, models.Season.coach_id == coach_id).first():
         raise HTTPException(status_code=404, detail="Season not found")
+
+def require_member_season(db: Session, team: models.Team, season_id: Optional[str], user: models.User) -> None:
+    """A co-coach writes only into the shared team's own season; the head coach only into their own seasons."""
+    if team.coach_id != user.id:
+        if season_id not in (None, team.season_id):
+            raise HTTPException(status_code=404, detail="Season not found")
+        return
+    require_owned_season(db, user.id, season_id)
+
+def own_player_ids(db: Session, owner_id: Optional[str], csv: Optional[str]) -> str:
+    """The comma list with every id that is not one of the owner's players dropped."""
+    ids = [i for i in team_library.split_csv(csv) if i][:200]
+    if not ids:
+        return ""
+    owned = {row[0] for row in db.query(models.Player.id).filter(models.Player.id.in_(ids), models.Player.coach_id == owner_id).all()}
+    return ",".join(i for i in ids if i in owned)
 
 def touch(row, user: models.User) -> None:
     row.updated_by = user.id
@@ -267,55 +305,220 @@ def delete_team_cascade(db: Session, team: models.Team):
     db.query(models.TeamInvite).filter(models.TeamInvite.team_id == team.id).delete()
     db.delete(team)  # player_assignments are removed via the relationship cascade
 
+
+# ==========================
+#     INPUT LIMITS
+# ==========================
+MEDIA_FIELDS = {"media_url", "diagram_url", "image_url"}
+_UPLOAD_PATH_RE = re.compile(r"^/static/uploads/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpe?g|png|gif|webp|mp4|webm|ogg|ogv|mov|m4v|mkv|pdf)$")
+# Inline files from before uploads existed. SVG stays out: it can carry script.
+_DATA_IMAGE_RE = re.compile(r"^data:(image/(png|jpe?g|gif|webp)|video/(mp4|webm|ogg|quicktime|x-matroska)|application/pdf);base64,[A-Za-z0-9+/=\s]+$")
+MAX_TEXT = 20_000
+# Drawings are JSON shape lists, legacy media can be an inline image, a lineup carries a whole team.
+MAX_LONG = {"drawing": 1_000_000, "lineup": 200_000}
+MAX_SCREENSHOTS = 10
+
+
+def is_media_url(value: Optional[str]) -> bool:
+    """Media points at a file uploaded here (or an inline image from before uploads existed), never elsewhere."""
+    if not value:
+        return True
+    if _DATA_IMAGE_RE.match(value):
+        return True
+    parts = urlsplit(value.strip())
+    if parts.query or parts.fragment or not _UPLOAD_PATH_RE.match(parts.path):
+        return False
+    return (parts.scheme, bool(parts.netloc)) in (("", False), ("http", True), ("https", True))
+
+
+def check_input(item, stored=None) -> None:
+    """Length limits on free text and the media rule, for any create/update body.
+
+    A value equal to what the row already holds passes, so legacy rows stay editable."""
+    for field, value in item:
+        if stored is not None and value == getattr(stored, field, object()):
+            continue
+        if isinstance(value, str):
+            if field in MEDIA_FIELDS:
+                if not is_media_url(value):
+                    raise HTTPException(status_code=400, detail=f"{field} must be a file uploaded to CoachHub")
+            elif len(value) > MAX_LONG.get(field, MAX_TEXT):
+                raise HTTPException(status_code=400, detail=f"{field} is too long")
+        elif field == "screenshot_urls" and value is not None:
+            if len(value) > MAX_SCREENSHOTS or not all(isinstance(u, str) and u and is_media_url(u) and not u.startswith("data:") for u in value):
+                raise HTTPException(status_code=400, detail="screenshot_urls must be up to 10 files uploaded to CoachHub")
+
+# A lineup is a display snapshot: who stands where. Contact and health details stay on the player.
+LINEUP_PLAYER_FIELDS = (
+    "id", "firstName", "lastName", "position", "jerseyNumber", "status", "isTrial",
+    "imageUrl", "imagePositionX", "imagePositionY", "positionSlot", "isStarter",
+)
+
+
+def _lineup_ids(raw: Optional[str]) -> set:
+    try:
+        slots = json.loads(raw or "[]")
+    except ValueError:
+        return set()
+    if not isinstance(slots, list):
+        return set()
+    return {s["player"].get("id") for s in slots if isinstance(s, dict) and isinstance(s.get("player"), dict)}
+
+
+def clean_lineup(db: Session, owner_id: Optional[str], raw: Optional[str], keep_ids: Optional[set] = None) -> Optional[str]:
+    """Keeps only display fields of the owner's own players (and of `keep_ids`, players the stored lineup already had)."""
+    if not raw:
+        return raw
+    try:
+        slots = json.loads(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid lineup")
+    if not isinstance(slots, list) or len(slots) > 60:
+        raise HTTPException(status_code=400, detail="Invalid lineup")
+    ids = {s["player"].get("id") for s in slots if isinstance(s, dict) and isinstance(s.get("player"), dict)}
+    ids = {i for i in ids if isinstance(i, str)}
+    owned = {row[0] for row in db.query(models.Player.id).filter(models.Player.id.in_(ids), models.Player.coach_id == owner_id).all()} if ids else set()
+    owned |= (keep_ids or set()) & ids
+    cleaned = []
+    for slot in slots:
+        player = slot.get("player") if isinstance(slot, dict) else None
+        if not isinstance(player, dict) or player.get("id") not in owned:
+            continue
+        kept = {k: player[k] for k in LINEUP_PLAYER_FIELDS if isinstance(player.get(k), (str, int, float, bool))}
+        if not is_media_url(kept.get("imageUrl")):
+            kept["imageUrl"] = ""
+        kept = {k: v[:500] if isinstance(v, str) and k != "imageUrl" else v for k, v in kept.items()}
+        cleaned.append({"slotId": str(slot.get("slotId") or "")[:60], "player": kept})
+    return json.dumps(cleaned)
+
+
+def _scrub_stored_lineups():
+    # Lineups saved before clean_lineup carried whole player records, parent contacts included.
+    db = database.SessionLocal()
+    try:
+        changed = 0
+        rows = db.query(models.Match, models.Team.coach_id).join(models.Team, models.Match.team_id == models.Team.id).filter(models.Match.lineup.isnot(None)).all()
+        for match, coach_id in rows:
+            try:
+                # Only fields go: players deleted since keep their place in the old lineup.
+                cleaned = clean_lineup(db, coach_id, match.lineup, keep_ids=_lineup_ids(match.lineup))
+            except HTTPException:
+                cleaned = None
+            if cleaned != match.lineup:
+                match.lineup = cleaned
+                changed += 1
+        db.commit()
+        if changed:
+            logger.info("[startup] cleaned %d stored lineups", changed)
+    except Exception as exc:  # pragma: no cover - best-effort startup migration
+        db.rollback()
+        logger.warning("[startup] lineup cleanup skipped: %s", exc)
+    finally:
+        db.close()
+
+_scrub_stored_lineups()
+
+
 # --- PUBLIC AUTH ROUTES ---
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MIN_PASSWORD_LENGTH = 8
+# Spent on unknown emails so a failed login takes as long whether or not the account exists.
+_DUMMY_HASH = security.get_password_hash(secrets.token_urlsafe(16))
+
+
+def normalize_email(email: str) -> str:
+    return (email or "").strip().lower()
+
+
+def _users_by_email(db: Session, email: str):
+    return db.query(models.User).filter(func.lower(models.User.email) == normalize_email(email)).all()
+
+
+def _verification_required() -> bool:
+    # Opt-in: with a test sender (e.g. onboarding@resend.dev) mail never reaches new coaches,
+    # and enforcing verification would lock every new account out.
+    enabled = os.environ.get("REQUIRE_EMAIL_VERIFICATION", "").strip().lower() in ("1", "true", "yes")
+    return enabled and bool(email_service.config.RESEND_API_KEY or email_service.config.SMTP_HOST)
+
+
+def _client_ip(request: Request) -> str:
+    # Behind Railway's proxy every request comes from the proxy; the proxy appends the real
+    # client as the last X-Forwarded-For entry, which the client itself cannot overwrite.
+    forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+    if forwarded:
+        return forwarded[-1]
+    return request.client.host if request.client else "unknown"
+
+
+def _limit(key: str, limit: int, window_seconds: int):
+    if not rate_limit.hit(key, limit, window_seconds):
+        security_log.warning("rate limit hit: %s", key)
+        raise HTTPException(status_code=429, detail="Too many attempts. Please wait a few minutes and try again.")
+
+
+def _check_password(password: str):
+    if len(password or "") < MIN_PASSWORD_LENGTH:
+        raise HTTPException(status_code=400, detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
+
+
 @app.post("/register", response_model=schemas.User)
-def register(user: schemas.UserCreate, db: Session = Depends(database.get_db)):
-    db_user = db.query(models.User).filter(models.User.email == user.email).first()
-    if db_user:
+def register(user: schemas.UserCreate, request: Request, db: Session = Depends(database.get_db)):
+    _limit(f"register:{_client_ip(request)}", 10, 3600)
+    email = normalize_email(user.email)
+    if not EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address")
+    _check_password(user.password)
+
+    # With verification on, the answer can stay the same for taken addresses,
+    # so sign-up cannot be used to find out who has an account.
+    verify = _verification_required()
+    if _users_by_email(db, email):
+        if verify:
+            security_log.info("register: address already in use")
+            return schemas.User(id=str(uuid.uuid4()), email=email, full_name=user.full_name, is_verified=False)
         raise HTTPException(status_code=400, detail="Email already registered")
-    
-    hashed_password = security.get_password_hash(user.password)
-    
+
     token = secrets.token_urlsafe(32)
-    expiration = datetime.utcnow() + timedelta(hours=24)
-    
     new_user = models.User(
-        email=user.email,
-        password=hashed_password,
+        email=email,
+        password=security.get_password_hash(user.password),
         full_name=user.full_name,
-        is_verified=True,  # Auto-verify for now as requested (no DNS yet)
-        verification_token=token,
-        verification_token_expires=expiration
+        is_verified=not verify,
+        verification_token=security.hash_token(token) if verify else None,
+        verification_token_expires=datetime.utcnow() + timedelta(hours=24) if verify else None,
     )
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    
-    # Still send the email so the user can see it works, but login is already enabled
-    email_service.send_verification_email(new_user.email, token)
-    
+    if verify:
+        email_service.send_verification_email(new_user.email, token)
+    security_log.info("register: new account %s", new_user.id)
     return new_user
 
 @app.post("/login")
-def login(user: schemas.UserLogin, response: Response, db: Session = Depends(database.get_db)):
-    db_user = db.query(models.User).filter(models.User.email == user.email).first()
-    
-    if not db_user or not security.verify_password(user.password, db_user.password):
+def login(user: schemas.UserLogin, request: Request, response: Response, db: Session = Depends(database.get_db)):
+    email = normalize_email(user.email)
+    ip = _client_ip(request)
+    _limit(f"login:ip:{ip}", 30, 300)
+    # Per address and client, so guessing from one place stops without locking the owner out everywhere.
+    _limit(f"login:email:{email}:{ip}", 10, 900)
+    _limit(f"login:email:{email}", 100, 3600)
+
+    # Accounts created before emails were normalised may differ only in case; the password decides.
+    db_user = next((u for u in _users_by_email(db, email) if security.verify_password(user.password, u.password)), None)
+    if not db_user:
+        security.verify_password(user.password, _DUMMY_HASH)
+        security_log.warning("login failed from %s", _client_ip(request))
         raise HTTPException(status_code=401, detail="Invalid email or password")
-        
+
     if not db_user.is_verified:
         raise HTTPException(status_code=403, detail="Please verify your email address before logging in. Check your inbox.")
-    
-    # Create JWT Token
-    access_token_expires = timedelta(minutes=security.ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = security.create_access_token(
-        data={"sub": db_user.email}, expires_delta=access_token_expires
-    )
-    
-    is_cross_origin = frontend_url.startswith("https://")
 
-    # Set HttpOnly Cookie
+    access_token = security.create_access_token(
+        data={"sub": db_user.email}, expires_delta=timedelta(minutes=security.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
+    is_cross_origin = frontend_url.startswith("https://")
     response.set_cookie(
         key="access_token",
         value=access_token,
@@ -325,7 +528,7 @@ def login(user: schemas.UserLogin, response: Response, db: Session = Depends(dat
         samesite="none" if is_cross_origin else "lax",
         secure=is_cross_origin,
     )
-    
+    security_log.info("login: user %s", db_user.id)
     return {
         "message": "Login successful",
         "access_token": access_token,
@@ -338,74 +541,67 @@ def login(user: schemas.UserLogin, response: Response, db: Session = Depends(dat
 
 @app.post("/logout")
 def logout(request: Request, response: Response):
-    token = request.cookies.get("access_token")
-    if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ")[1]
-    if token:
-        security.blacklist_token(token)
-    response.delete_cookie("access_token")
+    # Both may be set and may differ; neither should keep working after a logout.
+    for token in {_bearer_token(request), request.cookies.get("access_token")}:
+        if token:
+            security.blacklist_token(token)
+    is_cross_origin = frontend_url.startswith("https://")
+    response.delete_cookie("access_token", samesite="none" if is_cross_origin else "lax", secure=is_cross_origin, httponly=True)
     return {"message": "Logged out"}
 
 @app.post("/forgot-password")
-def forgot_password(request: schemas.ForgotPasswordRequest, db: Session = Depends(database.get_db)):
+def forgot_password(request: schemas.ForgotPasswordRequest, http_request: Request, db: Session = Depends(database.get_db)):
     """Generates a password reset token and sends an email."""
-    user = db.query(models.User).filter(models.User.email == request.email).first()
+    email = normalize_email(request.email)
+    _limit(f"forgot:ip:{_client_ip(http_request)}", 10, 3600)
+    _limit(f"forgot:email:{email}", 3, 3600)
 
     # Same response whether or not the account exists, so this endpoint
     # can't be used to probe which email addresses are registered.
-    if user:
+    for user in _users_by_email(db, email):
         token = secrets.token_urlsafe(32)
-        expiration = datetime.utcnow() + timedelta(hours=1)
-
-        user.reset_token = token
-        user.reset_token_expires = expiration
+        user.reset_token = security.hash_token(token)
+        user.reset_token_expires = datetime.utcnow() + timedelta(hours=1)
         db.commit()
-
-        # Send email (or log it)
         email_service.send_reset_password_email(user.email, token)
+        security_log.info("password reset requested for user %s", user.id)
 
     return {"message": "If an account exists for this email, a reset link has been sent."}
 
 @app.post("/reset-password")
-def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(database.get_db)):
+def reset_password(request: schemas.ResetPasswordRequest, http_request: Request, db: Session = Depends(database.get_db)):
     """Resets the password using a valid token."""
-    user = db.query(models.User).filter(models.User.reset_token == request.token).first()
-    
+    _limit(f"reset:ip:{_client_ip(http_request)}", 20, 3600)
+    user = db.query(models.User).filter(models.User.reset_token == security.hash_token(request.token)).first()
     if not user:
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
-        
-    # Check expiration (a missing expiry counts as expired)
     if not user.reset_token_expires or user.reset_token_expires < datetime.utcnow():
         raise HTTPException(status_code=400, detail="Reset token has expired")
-        
-    # Hash and update password
+    _check_password(request.new_password)
+
     user.password = security.get_password_hash(request.new_password)
-    
-    # Clear reset token
     user.reset_token = None
     user.reset_token_expires = None
+    # The link proves control of the mailbox, which is what verification asks for.
+    user.is_verified = True
     db.commit()
-    
+    security_log.info("password reset completed for user %s", user.id)
     return {"message": "Password has been successfully reset."}
 
 @app.post("/verify-email")
-def verify_email(request: schemas.VerifyEmailRequest, db: Session = Depends(database.get_db)):
+def verify_email(request: schemas.VerifyEmailRequest, http_request: Request, db: Session = Depends(database.get_db)):
     """Verifies a user's email using the token."""
-    user = db.query(models.User).filter(models.User.verification_token == request.token).first()
-    
+    _limit(f"verify:ip:{_client_ip(http_request)}", 20, 3600)
+    user = db.query(models.User).filter(models.User.verification_token == security.hash_token(request.token)).first()
     if not user:
         raise HTTPException(status_code=400, detail="Invalid or expired verification token")
-        
     if not user.verification_token_expires or user.verification_token_expires < datetime.utcnow():
         raise HTTPException(status_code=400, detail="Verification token has expired")
-        
+
     user.is_verified = True
     user.verification_token = None
     user.verification_token_expires = None
     db.commit()
-    
     return {"message": "Email verified successfully. You can now log in."}
 
 @app.get("/me")
@@ -426,16 +622,70 @@ ALLOWED_UPLOAD_EXTENSIONS = {
     ".pdf",
 }
 
+UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{2,4})$")
+
+
+def _iso_media(head: bytes) -> bool:
+    return head[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip")
+
+
+# The first bytes must match the extension, so a page or script renamed to .png is refused.
+_MAGIC = {
+    ".jpg": lambda h: h.startswith(b"\xff\xd8\xff"),
+    ".jpeg": lambda h: h.startswith(b"\xff\xd8\xff"),
+    ".png": lambda h: h.startswith(b"\x89PNG\r\n\x1a\n"),
+    ".gif": lambda h: h[:6] in (b"GIF87a", b"GIF89a"),
+    ".webp": lambda h: h[:4] == b"RIFF" and h[8:12] == b"WEBP",
+    ".pdf": lambda h: h.startswith(b"%PDF-"),
+    ".webm": lambda h: h.startswith(b"\x1a\x45\xdf\xa3"),
+    ".mkv": lambda h: h.startswith(b"\x1a\x45\xdf\xa3"),
+    ".ogg": lambda h: h.startswith(b"OggS"),
+    ".ogv": lambda h: h.startswith(b"OggS"),
+    ".mp4": _iso_media,
+    ".m4v": _iso_media,
+    ".mov": _iso_media,
+}
+
+
+def is_upload_name(name: str) -> bool:
+    match = UPLOAD_NAME_RE.match(name or "")
+    return bool(match) and match.group(1) in ALLOWED_UPLOAD_EXTENSIONS
+
+
+def upload_path(name: str) -> Optional[str]:
+    """The file's path inside UPLOAD_DIR, or None for anything that is not a name /upload hands out."""
+    if not is_upload_name(name):
+        return None
+    root = os.path.realpath(UPLOAD_DIR)
+    path = os.path.realpath(os.path.join(root, name))
+    return path if os.path.dirname(path) == root else None
+
+
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...), current_user: models.User = Depends(get_current_user)):
     """Save an uploaded file to disk and return its public URL path."""
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in ALLOWED_UPLOAD_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Unsupported file type")
+    head = await file.read(16)
+    if not _MAGIC[ext](head):
+        security_log.warning("upload refused: content does not match %s (user %s)", ext, current_user.id)
+        raise HTTPException(status_code=400, detail="File content does not match its type")
     filename = f"{uuid.uuid4()}{ext}"
     dest = os.path.join(UPLOAD_DIR, filename)
-    with open(dest, "wb") as f:
-        shutil.copyfileobj(file.file, f)
+    size = len(head)
+    try:
+        with open(dest, "wb") as f:
+            f.write(head)
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="File too large")
+                f.write(chunk)
+    except BaseException:
+        if os.path.exists(dest):
+            os.remove(dest)
+        raise
     return {"url": f"/static/uploads/{filename}"}
 
 # ==========================
@@ -458,6 +708,7 @@ def create_season(item: schemas.SeasonCreate, db: Session = Depends(database.get
 
 @app.delete("/seasons/{season_id}")
 def delete_season(season_id: str, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    security_log.info("delete season %s requested by user %s", season_id, current_user.id)
     season = db.query(models.Season).filter(models.Season.id == season_id, models.Season.coach_id == current_user.id).first()
     if not season:
         raise HTTPException(status_code=404, detail="Season not found")
@@ -496,6 +747,7 @@ def get_feedback(db: Session = Depends(database.get_db), current_user: models.Us
 
 @app.post("/feedback", response_model=schemas.FeedbackRequest)
 def create_feedback(item: schemas.FeedbackRequestCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    check_input(item)
     if not item.title.strip() or not item.description.strip():
         raise HTTPException(status_code=400, detail="Title and description are required")
 
@@ -547,9 +799,11 @@ def admin_unlock(
             "fails": 0 if locked else fails,
             "until": now + timedelta(minutes=ADMIN_UNLOCK_LOCKOUT_MINUTES) if locked else None,
         }
+        security_log.warning("admin unlock failed for user %s (%d)", current_user.id, fails)
         raise HTTPException(status_code=403, detail="Invalid access code")
 
     _admin_unlock_attempts.pop(current_user.id, None)
+    security_log.info("admin unlocked by user %s", current_user.id)
     return schemas.AdminUnlockResponse(
         admin_token=security.create_admin_token(current_user.email),
         expires_in_minutes=security.ADMIN_UNLOCK_EXPIRE_MINUTES,
@@ -790,7 +1044,7 @@ def create_event(item: schemas.EventCreate, background: BackgroundTasks, db: Ses
     owner = current_user
     if item.team_id:
         team = require_team_access(db, current_user, item.team_id, "events")
-        require_member_season(team, item.season_id, current_user)
+        require_member_season(db, team, item.season_id, current_user)
         owner = team_owner(db, team.id)
     date_obj = parse_iso_date(item.date)
     db_item = models.Event(
@@ -912,7 +1166,7 @@ def create_event_series(item: schemas.EventSeriesCreate, background: BackgroundT
     owner = current_user
     if item.team_id:
         team = require_team_access(db, current_user, item.team_id, "events")
-        require_member_season(team, item.season_id, current_user)
+        require_member_season(db, team, item.season_id, current_user)
         owner = team_owner(db, team.id)
     if item.season_id and not db.query(models.Season).filter(models.Season.id == item.season_id, models.Season.coach_id == owner.id).first():
         raise HTTPException(status_code=404, detail="Season not found")
@@ -980,6 +1234,7 @@ def get_teams(season_id: Optional[str] = None, db: Session = Depends(database.ge
 
 @app.post("/teams", response_model=schemas.Team)
 def create_team(item: schemas.TeamCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    require_owned_season(db, current_user.id, item.season_id)
     db_item = models.Team(
         name=item.name,
         formation=item.formation,
@@ -1012,7 +1267,8 @@ def clone_team(id: str, target_season_id: str, db: Session = Depends(database.ge
     source_team = db.query(models.Team).filter(models.Team.id == id, models.Team.coach_id == current_user.id).first()
     if not source_team:
         raise HTTPException(status_code=404, detail="Source team not found")
-    
+    require_owned_season(db, current_user.id, target_season_id)
+
     # Create new team
     new_team = models.Team(
         name=source_team.name,
@@ -1043,6 +1299,7 @@ def clone_team(id: str, target_season_id: str, db: Session = Depends(database.ge
 
 @app.delete("/teams/{id}")
 def delete_team(id: str, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    security_log.info("delete team %s requested by user %s", id, current_user.id)
     db_item = db.query(models.Team).filter(models.Team.id == id, models.Team.coach_id == current_user.id).first()
     if not db_item:
         raise HTTPException(status_code=404, detail="Team not found")
@@ -1094,9 +1351,18 @@ def get_team_members(team_id: str, db: Session = Depends(database.get_db), curre
         .order_by(models.TeamMember.joined_at)
         .all()
     )
-    members = [{"user_id": owner.id, "name": _user_label(owner), "email": owner.email, "role": "owner",
+    is_owner = team.coach_id == current_user.id
+
+    def email_for(u: models.User) -> Optional[str]:
+        # Members see names only; addresses are for the head coach and the head coach's own address.
+        return u.email if is_owner or u.id == current_user.id or u.id == team.coach_id else None
+
+    def name_for(u: models.User) -> str:
+        return u.full_name or email_for(u) or (u.email or "").split("@")[0]
+
+    members = [{"user_id": owner.id, "name": name_for(owner), "email": email_for(owner), "role": "owner",
                 "is_me": owner.id == current_user.id, "permissions": list(TEAM_AREAS)}] if owner else []
-    members += [{"user_id": u.id, "name": _user_label(u), "email": u.email, "role": "member",
+    members += [{"user_id": u.id, "name": name_for(u), "email": email_for(u), "role": "member",
                  "is_me": u.id == current_user.id, "permissions": member_permissions(m)} for m, u in rows]
     invites = []
     # Pending invites are the owner's business; members only see who is in the team.
@@ -1121,12 +1387,18 @@ def invite_to_team(team_id: str, item: schemas.TeamInviteCreate, db: Session = D
     if _open_invites(db).filter(models.TeamInvite.team_id == team.id, models.TeamInvite.email == email).first():
         raise HTTPException(status_code=409, detail="Already invited")
     now = models.utcnow()
+    recent = db.query(models.TeamInvite).filter(
+        models.TeamInvite.invited_by == current_user.id, models.TeamInvite.created_at > now - timedelta(days=1),
+    ).count()
+    if recent >= MAX_INVITES_PER_DAY:
+        raise HTTPException(status_code=429, detail="Too many invites today. Please try again tomorrow.")
     invite = models.TeamInvite(
         team_id=team.id, email=email, invited_by=current_user.id,
         created_at=now, expires_at=now + timedelta(days=INVITE_VALID_DAYS),
     )
     db.add(invite)
     db.commit()
+    security_log.info("invite: team %s by user %s", team.id, current_user.id)
     return {"id": invite.id, "email": invite.email, "expires_at": invite.expires_at.isoformat()}
 
 @app.delete("/team_invites/{id}")
@@ -1140,8 +1412,15 @@ def cancel_invite(id: str, db: Session = Depends(database.get_db), current_user:
     db.commit()
     return {"message": "Cancelled"}
 
+MAX_INVITES_PER_DAY = 20
+
 def _my_invite(db: Session, user: models.User, invite_id: Optional[str] = None):
-    query = _open_invites(db).filter(models.TeamInvite.email == (user.email or "").lower())
+    # An invite goes to a mailbox; only an account that proved it holds that mailbox may take it.
+    if not user.is_verified:
+        if invite_id is None:
+            return []
+        raise HTTPException(status_code=404, detail="Invite not found")
+    query = _open_invites(db).filter(models.TeamInvite.email == normalize_email(user.email))
     if invite_id is None:
         return query.order_by(models.TeamInvite.created_at).all()
     invite = query.filter(models.TeamInvite.id == invite_id).first()
@@ -1157,9 +1436,12 @@ def get_my_invites(db: Session = Depends(database.get_db), current_user: models.
         if not team:
             continue
         summary = _team_summary(db, team, current_user)
+        inviter = db.get(models.User, invite.invited_by)
         result.append({
             "id": invite.id, "team_id": team.id, "team_name": team.name,
-            "season_name": summary["season_name"], "invited_by": _user_label(db.get(models.User, invite.invited_by)),
+            "season_name": summary["season_name"], "invited_by": _user_label(inviter),
+            # The display name is chosen by its owner; the address is what the invitee can trust.
+            "invited_by_email": inviter.email if inviter else None,
             "expires_at": invite.expires_at.isoformat(),
         })
     return result
@@ -1171,6 +1453,7 @@ def accept_invite(id: str, db: Session = Depends(database.get_db), current_user:
     if not team:
         raise HTTPException(status_code=404, detail="Invite not found")
     invite.status = "accepted"
+    security_log.info("invite accepted: team %s by user %s", team.id, current_user.id)
     if team.coach_id != current_user.id and not db.get(models.TeamMember, (team.id, current_user.id)):
         db.add(models.TeamMember(team_id=team.id, user_id=current_user.id))
     db.commit()
@@ -1207,6 +1490,7 @@ def remove_team_member(team_id: str, user_id: str, db: Session = Depends(databas
         raise HTTPException(status_code=404, detail="Member not found")
     db.delete(member)
     db.commit()
+    security_log.info("member %s removed from team %s by user %s", user_id, team_id, current_user.id)
     return {"message": "Removed"}
 
 @app.get("/me/calendar")
@@ -1321,6 +1605,7 @@ def get_exercises(team_id: Optional[str] = None, db: Session = Depends(database.
 # --- CREATE ---
 @app.post("/exercises", response_model=schemas.Exercise)
 def create_exercise(item: schemas.ExerciseCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    check_input(item)
     db_item = models.Exercise(**item.model_dump(), **_library_owner(db, current_user, team_id))
     touch(db_item, current_user)
     db.add(db_item)
@@ -1332,6 +1617,7 @@ def create_exercise(item: schemas.ExerciseCreate, team_id: Optional[str] = None,
 @app.put("/exercises/{exercise_id}", response_model=schemas.Exercise)
 def update_exercise(exercise_id: str, item: schemas.ExerciseCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_ex = _editable_library_row(db, current_user, models.Exercise, exercise_id)
+    check_input(item, db_ex)
     
     # Manually update fields to ensure safety
     db_ex.name = item.name
@@ -1372,6 +1658,7 @@ def get_basics(team_id: Optional[str] = None, db: Session = Depends(database.get
 
 @app.post("/basics")
 def create_basic(item: schemas.BasicCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    check_input(item)
     db_item = models.Basic(
         name=item.name,
         description=item.description,
@@ -1387,6 +1674,7 @@ def create_basic(item: schemas.BasicCreate, team_id: Optional[str] = None, db: S
 @app.put("/basics/{id}")
 def update_basic(id: str, item: schemas.BasicCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_item = _editable_library_row(db, current_user, models.Basic, id)
+    check_input(item, db_item)
     
     db_item.name = item.name
     db_item.description = item.description
@@ -1414,6 +1702,7 @@ def get_principles(team_id: Optional[str] = None, db: Session = Depends(database
 
 @app.post("/principles")
 def create_principle(item: schemas.PrincipleCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    check_input(item)
     db_item = models.Principle(
         name=item.name, 
         game_phase=item.game_phase, 
@@ -1432,6 +1721,7 @@ def create_principle(item: schemas.PrincipleCreate, team_id: Optional[str] = Non
 @app.put("/principles/{id}")
 def update_principle(id: str, item: schemas.PrincipleCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_item = _editable_library_row(db, current_user, models.Principle, id)
+    check_input(item, db_item)
     
     db_item.name = item.name
     db_item.game_phase = item.game_phase
@@ -1462,6 +1752,7 @@ def get_tactics(team_id: Optional[str] = None, db: Session = Depends(database.ge
 
 @app.post("/tactics")
 def create_tactic(item: schemas.TacticCreate, team_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    check_input(item)
     fields = dict(
         name=item.name,
         formation=item.formation,
@@ -1482,6 +1773,7 @@ def create_tactic(item: schemas.TacticCreate, team_id: Optional[str] = None, db:
 @app.put("/tactics/{id}")
 def update_tactic(id: str, item: schemas.TacticCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_item = _editable_library_row(db, current_user, models.Tactic, id)
+    check_input(item, db_item)
 
     db_item.name = item.name
     db_item.formation = item.formation
@@ -1526,9 +1818,10 @@ def create_session(item: schemas.TrainingSessionCreate, background: BackgroundTa
     owner = current_user
     if item.team_id:
         team = require_team_access(db, current_user, item.team_id, "training")
-        require_member_season(team, item.season_id, current_user)
+        require_member_season(db, team, item.season_id, current_user)
         owner = team_owner(db, team.id)
         selected_exercises = team_library.team_exercise_ids(db, team, selected_exercises, current_user.id)
+    item.selected_players = own_player_ids(db, owner.id, item.selected_players)
     date_obj = parse_iso_date(item.date)
 
     db_item = models.TrainingSession(
@@ -1564,6 +1857,7 @@ def update_session(
     ).first()
     if not db_item: raise HTTPException(status_code=404, detail="Session not found")
     owner = team_owner(db, db_item.team_id) or current_user
+    item.selected_players = own_player_ids(db, owner.id, item.selected_players)
 
     date_obj = parse_iso_date(item.date)
     if db_item.team_id:
@@ -1739,9 +2033,10 @@ def create_training_series(
     owner = current_user
     if item.team_id:
         team = require_team_access(db, current_user, item.team_id, "training")
-        require_member_season(team, item.season_id, current_user)
+        require_member_season(db, team, item.season_id, current_user)
         owner = team_owner(db, team.id)
         item.selected_exercises = team_library.team_exercise_ids(db, team, item.selected_exercises, current_user.id)
+    item.selected_players = own_player_ids(db, owner.id, item.selected_players)
     weekdays = item.weekdays if item.weekdays else ([item.day_of_week] if item.day_of_week is not None else [])
     start_date, end_date, days, dates = expand_series(item.frequency, weekdays, item.series_start_date, item.series_end_date, item.occurrences)
 
@@ -1816,6 +2111,8 @@ def get_visions(db: Session = Depends(database.get_db), current_user: models.Use
 
 @app.post("/visions", response_model=schemas.Vision)
 def create_vision(vision: schemas.VisionCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    if not is_upload_name(vision.filename):
+        raise HTTPException(status_code=400, detail="Invalid file")
     new_vision = models.Vision(**vision.dict(), coach_id=current_user.id)
     db.add(new_vision)
     db.commit()
@@ -1828,16 +2125,18 @@ def delete_vision(id: str, db: Session = Depends(database.get_db), current_user:
     if not vision:
         raise HTTPException(status_code=404, detail="Vision not found")
     
-    # Optional: Delete file from disk
-    try:
-        file_path = os.path.join(UPLOAD_DIR, vision.filename)
-        if os.path.exists(file_path):
-            os.remove(file_path)
-    except:
-        pass
-
+    file_path = upload_path(vision.filename)
+    # Another row may point at the same file; it stays until the last one goes.
+    shared = db.query(models.Vision).filter(models.Vision.filename == vision.filename, models.Vision.id != vision.id).first()
     db.delete(vision)
     db.commit()
+    if file_path and not shared:
+        try:
+            if os.path.exists(file_path):
+                os.remove(file_path)
+        except OSError as e:
+            logger.warning("Could not delete upload %s: %s", vision.filename, e)
+    security_log.info("vision %s deleted by user %s", id, current_user.id)
     return {"message": "Vision deleted"}
 
 # ==========================
@@ -1859,6 +2158,8 @@ def export_playbook(db: Session = Depends(database.get_db), current_user: models
 
 @app.post("/playbook/import")
 def import_playbook(data: schemas.PlaybookImport, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    for row in (*data.basics, *data.principles, *data.tactics, *data.exercises):
+        check_input(row)
     count = 0
     # Basics
     for b in data.basics:
@@ -1892,6 +2193,7 @@ def import_playbook(data: schemas.PlaybookImport, db: Session = Depends(database
 #         PLAYERS
 # ==========================
 PLAYER_FIELDS = tuple(f for f in schemas.PlayerCreate.model_fields if f not in ("team_id", "season_id"))
+CONTACT_FIELDS = ("player_phone", "mother_name", "mother_phone", "father_name", "father_phone")
 
 @app.get("/players")
 def get_players(team_id: Optional[str] = None, season_id: Optional[str] = None, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
@@ -1912,8 +2214,10 @@ def get_players(team_id: Optional[str] = None, season_id: Optional[str] = None, 
         # Copied rather than mutated: the tracked instance must not carry the team rating.
         # A member only learns about this team, not the owner's other teams.
         own = team.coach_id == current_user.id
+        # Phone numbers and parents are for whoever manages the squad, not every co-coach who can look.
+        hidden = () if team_id in writable_team_ids(db, current_user, "kader") else CONTACT_FIELDS
         return [
-            {**{f: getattr(p, f) for f in PLAYER_FIELDS}, "performance": team_perf,
+            {**{f: ("" if f in hidden else getattr(p, f)) for f in PLAYER_FIELDS}, "performance": team_perf,
              "updated_by": p.updated_by, "updated_at": p.updated_at,
              "teams": p.teams if own else [t for t in p.teams if t.id == team_id]}
             for p, team_perf in results
@@ -1940,6 +2244,7 @@ def update_performance(id: str, item: schemas.PerformanceUpdate, db: Session = D
 
 @app.post("/players")
 def create_player(item: schemas.PlayerCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    check_input(item)
     # Strip empty client-supplied id so SQLAlchemy falls back to the default
     # generator if the frontend didn't pre-mint one.
     data = item.dict(exclude={"team_id", "season_id"})
@@ -1950,7 +2255,7 @@ def create_player(item: schemas.PlayerCreate, db: Session = Depends(database.get
     if shared is not None and (shared.coach_id == current_user.id or shared.id not in writable_team_ids(db, current_user, "kader")):
         shared = None
     if shared is not None:
-        require_member_season(shared, item.season_id, current_user)
+        require_member_season(db, shared, item.season_id, current_user)
     db_item = models.Player(**data, coach_id=shared.coach_id if shared else current_user.id)
     touch(db_item, current_user)
 
@@ -1963,9 +2268,9 @@ def create_player(item: schemas.PlayerCreate, db: Session = Depends(database.get
         return db_item
 
     if item.team_id:
-        team = db.query(models.Team).filter(models.Team.id == item.team_id).first()
+        team = require_owned_team(db, current_user, item.team_id)
+        require_owned_season(db, current_user.id, item.season_id)
         if team:
-            # Note: SQLAlchemy relationship mapping. Let's explicitly save the TeamPlayer assignment.
             db.add(db_item)
             db.commit()
             db.refresh(db_item)
@@ -2007,6 +2312,7 @@ def _editable_player(db: Session, user: models.User, player_id: str) -> models.P
 @app.put("/players/{id}")
 def update_player(id: str, item: schemas.PlayerCreate, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
     db_item = _editable_player(db, current_user, id)
+    check_input(item, db_item)
 
     # Explicit per-field assignment, matching the pattern used by the other
     # update endpoints. We deliberately do NOT touch `id`, `team_id`, or
@@ -2050,6 +2356,7 @@ def update_player(id: str, item: schemas.PlayerCreate, db: Session = Depends(dat
 
 @app.delete("/players/{id}")
 def delete_player(id: str, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    security_log.info("delete player %s requested by user %s", id, current_user.id)
     db_item = db.query(models.Player).filter(models.Player.id == id, models.Player.coach_id == current_user.id).first()
     if not db_item: raise HTTPException(status_code=404)
     # Match events hold an FK to the player — remove them first or the
@@ -2093,7 +2400,7 @@ def remove_player_from_team(player_id: str, team_id: str, season_id: Optional[st
     if team is not None and team.coach_id != current_user.id:
         # A co-coach with squad rights takes the head coach's player out of the shared team.
         require_team_access(db, current_user, team_id, "kader")
-        require_member_season(team, season_id, current_user)
+        require_member_season(db, team, season_id, current_user)
         if not db.query(models.Player).filter(models.Player.id == player_id, models.Player.coach_id == team.coach_id).first():
             raise HTTPException(status_code=404, detail="Player not found")
     else:
@@ -2122,10 +2429,11 @@ def remove_player_from_team(player_id: str, team_id: str, season_id: Optional[st
 # ==========================
 @app.post("/matches", response_model=schemas.Match)
 def create_match(item: schemas.MatchCreate, background: BackgroundTasks, db: Session = Depends(database.get_db), current_user: models.User = Depends(get_current_user)):
+    check_input(item)
     owner = current_user
     if item.team_id:
         team = require_team_access(db, current_user, item.team_id, "matches")
-        require_member_season(team, item.season_id, current_user)
+        require_member_season(db, team, item.season_id, current_user)
         owner = team_owner(db, team.id)
     date_obj = parse_iso_date(item.date)
 
@@ -2135,7 +2443,7 @@ def create_match(item: schemas.MatchCreate, background: BackgroundTasks, db: Ses
         time=item.time,
         location=item.location,
         formation=item.formation,
-        lineup=item.lineup, 
+        lineup=clean_lineup(db, owner.id if owner else None, item.lineup),
         bench=item.bench,
         duration=item.duration or DEFAULT_MATCH_MINUTES,
         team_id=item.team_id,
@@ -2200,6 +2508,7 @@ def update_match(match_id: str, item: schemas.MatchCreate, background: Backgroun
     db_match = db.query(models.Match).filter(models.Match.id == match_id, models.Match.team_id.in_(writable_team_ids(db, current_user, "matches"))).first()
     if not db_match:
         raise HTTPException(status_code=404, detail="Match not found")
+    check_input(item, db_match)
     _require_unlocked(db_match)
 
     date_obj = parse_iso_date(item.date)
@@ -2209,7 +2518,8 @@ def update_match(match_id: str, item: schemas.MatchCreate, background: Backgroun
     db_match.time = item.time
     db_match.location = item.location
     db_match.formation = item.formation
-    db_match.lineup = item.lineup
+    owner = team_owner(db, db_match.team_id) or current_user
+    db_match.lineup = clean_lineup(db, owner.id, item.lineup, keep_ids=_lineup_ids(db_match.lineup))
     db_match.bench = item.bench
     if item.duration is not None:
         db_match.duration = item.duration

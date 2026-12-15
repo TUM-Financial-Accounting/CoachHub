@@ -427,7 +427,7 @@ describe('admin mappers', () => {
       type: 'bug',
       title: 'Broken chart',
       description: 'Bars overflow',
-      screenshot_urls: ['/static/uploads/a.png'],
+      screenshot_urls: ['/static/uploads/00000000-0000-4000-8000-000000000001.png', 'javascript:alert(1)', 'https://evil.example/x.png'],
       status: 'in_progress',
       created_at: '2026-08-01T10:00:00',
       coach_email: 'coach@club.de',
@@ -437,7 +437,7 @@ describe('admin mappers', () => {
       type: 'bug',
       title: 'Broken chart',
       description: 'Bars overflow',
-      screenshotUrls: ['/static/uploads/a.png'],
+      screenshotUrls: ['/static/uploads/00000000-0000-4000-8000-000000000001.png'],
       status: 'in_progress',
       createdAt: '2026-08-01T10:00:00',
       coachEmail: 'coach@club.de',
@@ -546,8 +546,8 @@ describe('team and season mappers', () => {
       members: [{ userId: 'u1', name: 'Anna', email: 'a@x', role: 'owner', isMe: false, permissions: ['kader'] }, { userId: 'u2', name: 'b@x', email: 'b@x', role: 'member', isMe: true, permissions: [] }],
       invites: [{ id: 'i1', email: 'c@x', expiresAt: '2026-11-18T10:00:00' }],
     });
-    expect(mapReceivedInviteFromApi({ id: 'i1', team_id: 't1', team_name: 'U15', invited_by: 'Anna' }))
-      .toEqual({ id: 'i1', teamId: 't1', teamName: 'U15', seasonName: '', invitedBy: 'Anna', expiresAt: '' });
+    expect(mapReceivedInviteFromApi({ id: 'i1', team_id: 't1', team_name: 'U15', invited_by: 'Anna', invited_by_email: 'anna@x.de' }))
+      .toEqual({ id: 'i1', teamId: 't1', teamName: 'U15', seasonName: '', invitedBy: 'Anna', invitedByEmail: 'anna@x.de', expiresAt: '' });
   });
 
   it('keeps only known areas of a shared team, in a fixed order', () => {
@@ -577,9 +577,9 @@ describe('team and season mappers', () => {
 
 describe('feedback, vision and top performer mappers', () => {
   it('round-trips feedback and sends no screenshots as null', () => {
-    const fb = mapFeedbackFromApi({ id: 'f1', type: 'bug', title: 'T', description: 'D', screenshot_urls: ['/a.png'], status: 'new', created_at: '2026-10-01T10:00:00' });
-    expect(fb).toEqual({ id: 'f1', type: 'bug', title: 'T', description: 'D', screenshotUrls: ['/a.png'], status: 'new', createdAt: '2026-10-01T10:00:00' });
-    expect(mapFeedbackToApi(fb)).toEqual({ type: 'bug', title: 'T', description: 'D', screenshot_urls: ['/a.png'] });
+    const fb = mapFeedbackFromApi({ id: 'f1', type: 'bug', title: 'T', description: 'D', screenshot_urls: ['/static/uploads/00000000-0000-4000-8000-000000000001.png'], status: 'new', created_at: '2026-10-01T10:00:00' });
+    expect(fb).toEqual({ id: 'f1', type: 'bug', title: 'T', description: 'D', screenshotUrls: ['/static/uploads/00000000-0000-4000-8000-000000000001.png'], status: 'new', createdAt: '2026-10-01T10:00:00' });
+    expect(mapFeedbackToApi(fb)).toEqual({ type: 'bug', title: 'T', description: 'D', screenshot_urls: ['/static/uploads/00000000-0000-4000-8000-000000000001.png'] });
     expect(mapFeedbackToApi({ ...fb, screenshotUrls: [] }).screenshot_urls).toBeNull();
     expect(mapFeedbackFromApi({ id: 'f2', screenshot_urls: null }).screenshotUrls).toEqual([]);
   });

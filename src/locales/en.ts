@@ -502,6 +502,8 @@ export const en = {
     threeDefenders: '3 Defenders',
     fiveDefenders: '5 Defenders',
     sevenASide: '7v7 (Youth)',
+    twinASide: '7v7 Twin (2 fields)',
+    twinField: 'Field {{field}}',
     nineASide: '9v9 (Youth)',
     locationHome: 'Home',
     confirmLineupTitle: 'Confirm Lineup',

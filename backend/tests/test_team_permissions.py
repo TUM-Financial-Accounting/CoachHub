@@ -29,7 +29,7 @@ def test_only_the_head_coach_sets_known_areas(make_coach):
     assert c.put(url, json={"permissions": ["kader"]}).status_code == 404
     assert a.put(f"/teams/{a.team['id']}/members/{a.id}", json={"permissions": []}).status_code == 404
 
-    members = {m["email"]: m["permissions"] for m in b.get(f"/teams/{a.team['id']}/members").json()["members"]}
+    members = {m["name"]: m["permissions"] for m in b.get(f"/teams/{a.team['id']}/members").json()["members"]}
     assert members == {"a@x": ["kader", "training", "matches", "events", "library"], "b@x": ["training", "matches"], "c@x": []}
     shared = next(t for t in b.get("/teams/accessible").json() if t["id"] == a.team["id"])
     assert shared["permissions"] == ["training", "matches"]

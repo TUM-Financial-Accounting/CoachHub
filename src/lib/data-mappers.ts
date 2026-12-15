@@ -4,6 +4,7 @@ import { DEFAULT_INTENSITY, TEAM_AREAS } from './domain';
 import { joinCsv, splitCsv } from './csv';
 import { DEFAULT_FORMATION } from './formations';
 import { DEFAULT_MATCH_MINUTES } from './minutes';
+import { isUploadedMediaUrl } from './media';
 
 /**
  * Maps a raw player object from the snake_case API response
@@ -442,6 +443,7 @@ export const mapReceivedInviteFromApi = (i: any): ReceivedInvite => ({
   teamName: i.team_name || '',
   seasonName: i.season_name || '',
   invitedBy: i.invited_by || '',
+  invitedByEmail: i.invited_by_email || '',
   expiresAt: i.expires_at || '',
 });
 
@@ -467,7 +469,7 @@ export const mapFeedbackFromApi = (f: any): Feedback => ({
   type: f.type || 'question',
   title: f.title || '',
   description: f.description || '',
-  screenshotUrls: f.screenshot_urls || [],
+  screenshotUrls: (f.screenshot_urls || []).filter(isUploadedMediaUrl),
   status: f.status || 'new',
   createdAt: f.created_at || '',
 });

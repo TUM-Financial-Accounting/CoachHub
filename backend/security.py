@@ -1,8 +1,9 @@
+import hashlib
 import os
 import secrets as _secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from jose import JWTError, jwt
+import jwt
 from passlib.context import CryptContext
 
 # --- CONFIGURATION ---
@@ -84,5 +85,18 @@ def decode_access_token(token: str):
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         return payload
-    except JWTError:
+    except jwt.PyJWTError:
         return None
+
+
+def decode_session_token(token: str):
+    # Admin step-up tokens and OAuth state carry a scope; only a plain login token is a session.
+    payload = decode_access_token(token)
+    if not payload or payload.get("scope"):
+        return None
+    return payload
+
+
+def hash_token(token: str) -> str:
+    # Reset and verification tokens are stored hashed, so a database read does not hand them out.
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()

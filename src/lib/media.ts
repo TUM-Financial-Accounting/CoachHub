@@ -7,6 +7,20 @@ export const resolveMediaUrl = (url: string): string =>
     ? url
     : `${API_BASE_URL}${url}`;
 
+const UPLOAD_PATH = /^\/static\/uploads\/[0-9a-f-]{36}\.[a-z0-9]{2,4}$/;
+
+// Only files uploaded to CoachHub (or a legacy inline image) are shown or linked; anything else is dropped.
+export const isUploadedMediaUrl = (url: unknown): url is string => {
+  if (typeof url !== 'string' || !url) return false;
+  if (/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)) return true;
+  try {
+    const parsed = new URL(url, 'http://relative.invalid');
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !parsed.search && !parsed.hash && UPLOAD_PATH.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+};
+
 export const getMediaType = (url?: string): MediaType => {
   if (!url) return null;
   const normalized = url.toLowerCase();

@@ -2,6 +2,7 @@
 import json
 import logging
 import smtplib
+import ssl
 import urllib.error
 import urllib.request
 from typing import Optional
@@ -58,7 +59,7 @@ def _send_via_smtp(to: str, subject: str, text_body: str) -> bool:
         msg.attach(MIMEText(text_body, 'plain'))
 
         with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT) as server:
-            server.starttls()
+            server.starttls(context=ssl.create_default_context())
             server.login(config.SMTP_USER, config.SMTP_PASSWORD)
             server.send_message(msg)
 
@@ -75,6 +76,10 @@ def _send(to: str, subject: str, body: str, link_label: str, link: str) -> bool:
         return _send_via_resend(to, subject, body)
 
     if not config.SMTP_HOST:
+        if config.FRONTEND_URL.startswith("https://"):
+            # A deployed server must not put live reset or sign-in links into its log.
+            logger.error("No email provider configured; '%s' to %s was not sent", subject, to)
+            return False
         logger.warning(
             "\n%s\nPRODUCTION WARNING: No email provider configured!\nTo: %s\nSubject: %s\n%s: %s\n%s",
             "=" * 50, to, subject, link_label, link, "=" * 50,

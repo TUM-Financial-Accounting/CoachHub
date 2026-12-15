@@ -382,15 +382,15 @@ export default function TrainingManager() {
         const intensityStr = `${t('training.intensity')}: ${t(intensityMeta(session.intensity).labelKey)}`;
         doc.text(`${session.date}  |  ${session.startTime} - ${session.endTime}  |  ${focusStr}  |  ${intensityStr}`, 148, 22, { align: "center" });
 
-        let finalY = 40;
+        const tableTop = 40;
 
         if (sessionExercises.length > 0) {
             doc.setFontSize(12);
             doc.setTextColor(15, 23, 42);
-            doc.text(t('training.pdfSessionExercises'), 14, finalY);
+            doc.text(t('training.pdfSessionExercises'), 14, tableTop);
 
             autoTable(doc, {
-                startY: finalY + 5,
+                startY: tableTop + 5,
                 head: [[t('nav.exercises'), t('libraries.visuals'), t('libraries.setup'), t('common.description'), t('libraries.coachingPoints'), t('libraries.equipment'), t('training.pdfRelatedItems')]],
                 body: sessionExercises.map(ex => {
                     const related = [
@@ -432,21 +432,6 @@ export default function TrainingManager() {
                         }
                     }
                 }
-            });
-            finalY = (doc as any).lastAutoTable.finalY + 15;
-        }
-
-        if (sessionPlayers.length > 0) {
-            if (finalY > 150) { doc.addPage(); finalY = 20; }
-            doc.setFontSize(12); doc.setTextColor(15, 23, 42);
-            doc.text(t('training.attendingPlayers', { count: sessionPlayers.length }), 14, finalY);
-            doc.setFontSize(9); doc.setTextColor(0, 0, 0);
-            let x = 14; let y = finalY + 8;
-            sessionPlayers.forEach((p, index) => {
-                doc.text(`• ${p.firstName} ${p.lastName}`, x, y);
-                y += 5;
-                if (y > 190) { y = finalY + 8; x += 50; if (x > 250) { doc.addPage(); x = 14; y = 20; } } 
-                if ((index + 1) % 15 === 0 && index !== 0) { x += 50; y = finalY + 8; } 
             });
         }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearSession } from './session';
+import { clearSession, onSessionClear, sessionEpoch } from './session';
 import { SESSION_KEYS, STORAGE_KEYS } from './storageKeys';
 import { saveAdminUnlock, getAdminToken } from './adminUnlock';
 
@@ -43,5 +43,14 @@ describe('clearSession', () => {
     clearSession();
     expect(localStorage.getItem(STORAGE_KEYS.theme)).toBe('dark');
     expect(localStorage.getItem(STORAGE_KEYS.sidebarCollapsed)).toBe('true');
+  });
+
+  it('empties registered in-memory caches and moves the epoch on', () => {
+    const cache = new Map([['team-1', 'members']]);
+    onSessionClear(() => cache.clear());
+    const before = sessionEpoch();
+    clearSession();
+    expect(cache.size).toBe(0);
+    expect(sessionEpoch()).not.toBe(before);
   });
 });

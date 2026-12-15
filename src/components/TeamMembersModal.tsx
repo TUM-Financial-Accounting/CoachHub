@@ -134,7 +134,7 @@ export default function TeamMembersModal({ isOpen, onClose }: { isOpen: boolean;
                 <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-foreground truncate">{m.name}</p>
-                  <p className="text-xs text-muted truncate">{m.email}</p>
+                  {m.email && <p className="text-xs text-muted truncate">{m.email}</p>}
                 </div>
                 <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${m.role === 'owner' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-surface-hover text-muted border-border'}`}>
                   {m.role === 'owner' ? t('sharing.roleOwner') : t('sharing.roleMember')}

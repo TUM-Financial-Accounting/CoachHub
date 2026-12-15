@@ -4,6 +4,7 @@ import { Team } from '../types/models';
 import { useSeason } from './SeasonContext';
 import { bootPrefetch } from '../lib/bootPrefetch';
 import { STORAGE_KEYS } from '../lib/storageKeys';
+import { onSessionClear, sessionEpoch } from '../lib/session';
 
 interface TeamContextProps {
   // The coach's own teams in the active season.
@@ -49,6 +50,8 @@ const TEAMS_CACHE_KEY = STORAGE_KEYS.teamsCache;
     // ignore corrupt cache
   }
 })();
+
+onSessionClear(() => teamCache.clear());
 
 function readAccessibleTeams(): Team[] {
   try {
@@ -118,7 +121,9 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
 
   const refreshAccessible = async () => {
     try {
+      const epoch = sessionEpoch();
       const data = await SharingService.getAccessibleTeams();
+      if (epoch !== sessionEpoch()) return accessibleRef.current;
       accessibleRef.current = data;
       setAccessibleTeams(data);
       try { localStorage.setItem(STORAGE_KEYS.accessibleTeamsCache, JSON.stringify(data)); } catch {}
@@ -142,6 +147,7 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
     if (!isAuthenticated) return;
     const seasonKey = activeSeason?.id ?? NO_SEASON_KEY;
     const myRequest = ++requestIdRef.current;
+    const epoch = sessionEpoch();
 
     // Stale-while-revalidate: show cached data instantly if we have it,
     // then re-fetch in the background to refresh.
@@ -161,8 +167,8 @@ export const TeamProvider: React.FC<{ children: React.ReactNode, isAuthenticated
         prefetched ?? TeamService.getAll(activeSeason?.id),
         refreshAccessible(),
       ]);
-      // Drop the response if a newer request has started since we kicked off.
-      if (myRequest !== requestIdRef.current) return;
+      // Drop the response if a newer request has started, or the account logged out, since we kicked off.
+      if (myRequest !== requestIdRef.current || epoch !== sessionEpoch()) return;
       // A guest season outlives its shared team only until we notice the team is gone (left or removed).
       const isGuest = !!activeSeason && !seasons.some(s => s.id === activeSeason.id);
       if (isGuest && !accessible.some(t => t.seasonId === activeSeason.id)) leaveGuestSeason();

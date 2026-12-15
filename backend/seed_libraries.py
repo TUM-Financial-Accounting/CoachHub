@@ -460,7 +460,7 @@ if __name__ == "__main__":
     try:
         user = db.query(User).filter(User.email == DEMO_EMAIL).first()
         if not user:
-            print(f"Demo user '{DEMO_EMAIL}' not found. Run seed_demo.py first.")
+            print(f"Demo user '{DEMO_EMAIL}' not found. Run seed.py first.")
         else:
             seed_libraries(db, user.id)
             db.commit()

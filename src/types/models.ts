@@ -53,6 +53,7 @@ export interface ReceivedInvite {
   teamName: string;
   seasonName: string;
   invitedBy: string;
+  invitedByEmail: string;
   expiresAt: string;
 }
 

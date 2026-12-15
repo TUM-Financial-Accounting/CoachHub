@@ -3,15 +3,26 @@ import { PositionSlot } from '../types/models';
 export const DEFAULT_FORMATION = '4-4-2';
 
 // Digits sum to the outfield players, so 11v11, 9v9 and 7v7 names never collide.
+// Twin formations (7v7 "Zwillingsspiel": the squad plays two 7v7 games on two fields at once) carry a prefix.
+export const TWIN_PREFIX = 'Twin ';
+const TWIN_BASES = ['2-3-1', '3-2-1', '3-1-2', '2-1-2-1'] as const;
+
 export const FORMATION_GROUPS = [
   { labelKey: 'matches.fourDefenders',  formations: ['4-4-2', '4-3-3', '4-2-3-1', '4-3-2-1', '4-1-4-1', '4-1-2-1-2', '4-4-2 DM'] },
   { labelKey: 'matches.threeDefenders', formations: ['3-5-2', '3-4-3', '3-4-1-2'] },
   { labelKey: 'matches.fiveDefenders',  formations: ['5-3-2', '5-4-1'] },
   { labelKey: 'matches.nineASide',      formations: ['3-2-3', '3-3-2', '2-3-3', '4-3-1'] },
-  { labelKey: 'matches.sevenASide',     formations: ['2-3-1', '3-2-1', '3-1-2', '2-2-2'] },
+  { labelKey: 'matches.sevenASide',     formations: ['2-3-1', '3-2-1', '3-1-2', '2-2-2', '2-1-2-1'] },
+  { labelKey: 'matches.twinASide',      formations: TWIN_BASES.map(b => `${TWIN_PREFIX}${b}`) },
 ] as const;
 
-export const ALL_FORMATIONS: readonly string[] = FORMATION_GROUPS.flatMap(g => g.formations);
+export const isTwinFormation = (name: string | undefined | null): boolean => !!name && name.startsWith(TWIN_PREFIX);
+
+// Twin slot ids are `a-…` for field A and `b-…` for field B.
+export const twinFieldOf = (slotId: string): 'A' | 'B' => (slotId.startsWith('b-') ? 'B' : 'A');
+
+// Formations a tactic can describe: one field each, so twin formations are left out.
+export const ALL_FORMATIONS: readonly string[] = FORMATION_GROUPS.flatMap(g => g.formations).filter(f => !isTwinFormation(f));
 
 export const FORMATIONS: Record<string, PositionSlot[]> = {
   '4-4-2': [
@@ -144,4 +155,17 @@ export const FORMATIONS: Record<string, PositionSlot[]> = {
     { id: 'lcm', position: 'CM', x: 35, y: 50 }, { id: 'rcm', position: 'CM', x: 65, y: 50 },
     { id: 'lst', position: 'ST', x: 35, y: 24 }, { id: 'rst', position: 'ST', x: 65, y: 24 },
   ],
+  '2-1-2-1': [
+    { id: 'gk', position: 'GK', x: 50, y: 90 },
+    { id: 'lcb', position: 'CB', x: 35, y: 74 }, { id: 'rcb', position: 'CB', x: 65, y: 74 },
+    { id: 'cdm', position: 'CDM', x: 50, y: 58 },
+    { id: 'lm', position: 'LM', x: 22, y: 42 }, { id: 'rm', position: 'RM', x: 78, y: 42 },
+    { id: 'st', position: 'ST', x: 50, y: 22 },
+  ],
 };
+
+for (const base of TWIN_BASES) {
+  FORMATIONS[`${TWIN_PREFIX}${base}`] = (['a', 'b'] as const).flatMap(field =>
+    FORMATIONS[base].map(slot => ({ ...slot, id: `${field}-${slot.id}` })),
+  );
+}
